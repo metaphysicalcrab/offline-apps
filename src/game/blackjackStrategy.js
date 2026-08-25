@@ -23,7 +23,7 @@ const HARD_TABLE = {
   12: [H,H,S,S,S,H,H,H,H,H],
   13: [S,S,S,S,S,H,H,H,H,H],
   14: [S,S,S,S,S,H,H,H,H,H],
-  15: [S,S,S,S,S,H,H,H,R,R],
+  15: [S,S,S,S,S,H,H,H,R,H],
   16: [S,S,S,S,S,H,H,R,R,R],
   17: [S,S,S,S,S,S,S,S,S,S],
   18: [S,S,S,S,S,S,S,S,S,S],
@@ -39,8 +39,8 @@ const SOFT_TABLE = {
   15: [H,H,D,D,D,H,H,H,H,H],  // A,4
   16: [H,H,D,D,D,H,H,H,H,H],  // A,5
   17: [H,D,D,D,D,H,H,H,H,H],  // A,6
-  18: [D,D,D,D,D,S,S,H,H,H],  // A,7
-  19: [S,S,S,S,D,S,S,S,S,S],  // A,8
+  18: [S,D,D,D,D,S,S,H,H,H],  // A,7 (double 3-6 else stand — S17 chart)
+  19: [S,S,S,S,S,S,S,S,S,S],  // A,8 (S17: no double vs 6)
   20: [S,S,S,S,S,S,S,S,S,S],  // A,9
 };
 
@@ -92,7 +92,12 @@ export function getOptimalAction(playerCards, dealerUpCard, availableActions) {
 
   // Fallback if action not available
   if (!availableActions.includes(action)) {
-    if (action === D) return availableActions.includes(H) ? H : S;
+    // Soft 18+ double cells are "double else stand"; everything else that
+    // doubles (hard 9-11, soft 13-17) is "double else hit".
+    if (action === D) {
+      if (soft && total >= 18) return availableActions.includes(S) ? S : H;
+      return availableActions.includes(H) ? H : S;
+    }
     if (action === R) return availableActions.includes(H) ? H : S;
     if (action === P) return availableActions.includes(H) ? H : S;
     return H;

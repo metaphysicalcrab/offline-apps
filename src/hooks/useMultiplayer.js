@@ -53,6 +53,7 @@ export function useMultiplayer() {
   const joinInfoRef = useRef(null); // Store code + name for reconnection
   const openTimeoutRef = useRef(null);
   const connTimeoutRef = useRef(null);
+  const kickedRef = useRef(false); // Guest: host removed us — don't reconnect
 
   const cleanup = useCallback(() => {
     if (reconnectTimerRef.current) {
@@ -88,6 +89,7 @@ export function useMultiplayer() {
     setConnectionStatus('disconnected');
     setMyPeerId(null);
     joinInfoRef.current = null;
+    kickedRef.current = false;
   }, []);
 
   // Cleanup on unmount
@@ -208,12 +210,22 @@ export function useMultiplayer() {
         setGameState(data.state);
       } else if (data.type === 'GAME_START') {
         setGameState(data.state);
+      } else if (data.type === 'KICKED') {
+        // Host removed us — suppress the auto-reconnect that fires on close.
+        kickedRef.current = true;
+        joinInfoRef.current = null;
+        setError('The host removed you from the room.');
       }
     });
 
     conn.on('close', () => {
       setIsConnected(false);
       hostConnRef.current = null;
+
+      if (kickedRef.current) {
+        setConnectionStatus('disconnected');
+        return;
+      }
 
       // Attempt reconnection
       const info = joinInfoRef.current;
@@ -240,6 +252,7 @@ export function useMultiplayer() {
       setError(null);
       setIsConnecting(true);
       reconnectAttemptRef.current = 0;
+      kickedRef.current = false;
       joinInfoRef.current = { code: code.toUpperCase(), name: playerName };
 
       const Peer = await getPeer();
@@ -306,7 +319,11 @@ export function useMultiplayer() {
 
   const kickPlayer = useCallback((playerId) => {
     const conn = connectionsRef.current.find(c => c.peer === playerId);
-    if (conn) conn.close();
+    if (!conn) return;
+    // Tell the guest first so their reconnect logic stands down, then close
+    // (small delay lets the message flush before the channel drops).
+    try { conn.send({ type: 'KICKED' }); } catch { /* already gone */ }
+    setTimeout(() => conn.close(), 150);
   }, []);
 
   return {

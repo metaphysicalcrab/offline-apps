@@ -4,7 +4,7 @@ import { GAME_MODES } from '../constants.js';
 const RULES = {
   [GAME_MODES.FREE_DRAW]: {
     title: 'Free Draw',
-    icon: '🎴',
+    icon: '♦',
     sections: [
       {
         heading: 'How it works',
@@ -31,7 +31,7 @@ const RULES = {
   },
   [GAME_MODES.KINGS_CUP]: {
     title: "King's Cup",
-    icon: '👑',
+    icon: '♚',
     sections: [
       {
         heading: 'Overview',
@@ -67,7 +67,7 @@ const RULES = {
   },
   [GAME_MODES.HIGH_LOW]: {
     title: 'High-Low',
-    icon: '📈',
+    icon: '♥',
     sections: [
       {
         heading: 'Overview',
@@ -91,7 +91,7 @@ const RULES = {
   },
   [GAME_MODES.BLACKJACK]: {
     title: 'Blackjack',
-    icon: '🃏',
+    icon: '♠',
     sections: [
       {
         heading: 'Overview',
@@ -149,8 +149,8 @@ export default function HowToPlay({ mode, onClose, themeStyles }) {
       >
         <div style={styles.header}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 22 }}>{rules.icon}</span>
-            <span style={{ ...themeStyles?.text, fontSize: 18, fontWeight: 'bold' }}>{rules.title}</span>
+            <span aria-hidden style={{ fontSize: 20, color: 'var(--brass)' }}>{rules.icon}</span>
+            <span style={{ ...themeStyles?.text, fontFamily: 'var(--font-display)', fontSize: 19, letterSpacing: '0.04em' }}>{rules.title}</span>
           </div>
           <button onClick={onClose} style={styles.closeBtn} aria-label="Close how to play">×</button>
         </div>

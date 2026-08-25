@@ -1,7 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" rx="18" fill="#091a10"/>
-  <text x="34" y="42" text-anchor="middle" font-size="30" fill="#e74c3c">&#x2665;</text>
-  <text x="66" y="42" text-anchor="middle" font-size="30" fill="#e74c3c">&#x2666;</text>
-  <text x="34" y="76" text-anchor="middle" font-size="30" fill="#ecf0f1">&#x2660;</text>
-  <text x="66" y="76" text-anchor="middle" font-size="30" fill="#ecf0f1">&#x2663;</text>
+  <defs>
+    <radialGradient id="felt" cx="50%" cy="32%" r="85%">
+      <stop offset="0%" stop-color="#17482f"/>
+      <stop offset="55%" stop-color="#0e2c1d"/>
+      <stop offset="100%" stop-color="#081711"/>
+    </radialGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e4cb92"/>
+      <stop offset="100%" stop-color="#b3904f"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="20" fill="url(#felt)"/>
+  <rect x="6.5" y="6.5" width="87" height="87" rx="15" fill="none" stroke="#c4a265" stroke-opacity="0.45" stroke-width="1.6"/>
+  <path fill="url(#brass)" d="M50 18 C50 18 24 44 24 60 C24 71 35 75.5 43 70 C41.5 78 37.5 83.5 33 87 L67 87 C62.5 83.5 58.5 78 57 70 C65 75.5 76 71 76 60 C76 44 50 18 50 18 Z"/>
 </svg>

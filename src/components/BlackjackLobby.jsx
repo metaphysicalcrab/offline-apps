@@ -53,25 +53,24 @@ export default function BlackjackLobby({
             {multiplayer.isHost ? 'Your Room' : 'Joined Room'}
           </div>
 
-          <div
-            style={{ ...styles.codeDisplay, cursor: 'pointer' }}
+          <button
+            type="button"
+            style={styles.codeDisplay}
             onClick={() => {
-              navigator.clipboard.writeText(multiplayer.roomCode);
+              navigator.clipboard?.writeText(multiplayer.roomCode).catch(() => {});
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             }}
-            role="button"
-            tabIndex={0}
             aria-label={`Copy room code ${multiplayer.roomCode}`}
           >
-            <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>ROOM CODE</span>
-            <span style={{ ...themeStyles?.textAccent, fontSize: 32, fontWeight: 700, letterSpacing: 4 }}>
+            <span style={{ ...themeStyles?.textMuted, fontSize: 10, letterSpacing: '0.24em', fontWeight: 600 }}>ROOM CODE</span>
+            <span className="display-num" style={{ ...themeStyles?.textAccent, fontSize: 34, letterSpacing: 6 }}>
               {multiplayer.roomCode}
             </span>
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
               {copied ? 'Copied!' : 'Tap to copy'}
             </span>
-          </div>
+          </button>
 
           <div style={styles.playersList}>
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
@@ -252,8 +251,10 @@ export default function BlackjackLobby({
     <div style={styles.container}>
       <div style={styles.card}>
         <div style={{ textAlign: 'center' }}>
-          <span style={{ fontSize: 40 }}>🃏</span>
-          <div style={{ ...themeStyles?.text, fontSize: 20, fontWeight: 700, marginTop: 4 }}>
+          <div aria-hidden style={{ fontSize: 17, letterSpacing: 10, color: 'var(--brass)', paddingLeft: 10 }}>
+            ♠♥♦♣
+          </div>
+          <div style={{ ...themeStyles?.text, fontFamily: 'var(--font-display)', fontSize: 24, letterSpacing: '0.08em', marginTop: 6 }}>
             Blackjack
           </div>
           <div style={{ ...themeStyles?.textMuted, fontSize: 13, marginTop: 2 }}>
@@ -265,10 +266,10 @@ export default function BlackjackLobby({
           onClick={() => setMode('solo')}
           style={{ ...styles.menuBtn, ...themeStyles?.buttonPrimary }}
         >
-          <span style={{ fontSize: 20 }}>🎯</span>
+          <span aria-hidden style={styles.menuGlyph}>♠</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>Play Solo</div>
-            <div style={{ fontSize: 11, opacity: 0.7 }}>Practice with optional NPC players</div>
+            <div style={{ fontSize: 11, opacity: 0.75 }}>Practice with optional NPC players</div>
           </div>
         </button>
 
@@ -276,10 +277,10 @@ export default function BlackjackLobby({
           onClick={() => setMode('create')}
           style={{ ...styles.menuBtn, ...themeStyles?.button }}
         >
-          <span style={{ fontSize: 20 }}>📡</span>
+          <span aria-hidden style={{ ...styles.menuGlyph, color: 'var(--card-red)' }}>♥</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>Create Room</div>
-            <div style={{ fontSize: 11, opacity: 0.7 }}>Host a multiplayer game</div>
+            <div style={{ fontSize: 11, opacity: 0.75 }}>Host a table your friends can join</div>
           </div>
         </button>
 
@@ -287,10 +288,10 @@ export default function BlackjackLobby({
           onClick={() => setMode('join')}
           style={{ ...styles.menuBtn, ...themeStyles?.button }}
         >
-          <span style={{ fontSize: 20 }}>🔗</span>
+          <span aria-hidden style={styles.menuGlyph}>♣</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>Join Room</div>
-            <div style={{ fontSize: 11, opacity: 0.7 }}>Enter a room code</div>
+            <div style={{ fontSize: 11, opacity: 0.75 }}>Enter a room code</div>
           </div>
         </button>
       </div>
@@ -350,6 +351,12 @@ const styles = {
     alignItems: 'center',
     gap: 2,
     padding: '12px 0',
+    background: 'none',
+    border: 'none',
+    cursor: 'pointer',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    width: '100%',
   },
   playersList: {
     display: 'flex',
@@ -375,11 +382,17 @@ const styles = {
   },
   errorMsg: {
     fontSize: 13,
-    color: '#e74c3c',
+    color: 'var(--danger-text)',
     textAlign: 'center',
     padding: '6px 12px',
-    background: 'rgba(231,76,60,0.1)',
+    background: 'var(--danger-bg)',
     borderRadius: 8,
+  },
+  menuGlyph: {
+    fontSize: 22,
+    width: 28,
+    textAlign: 'center',
+    flexShrink: 0,
   },
   addNpcBtn: {
     padding: '10px 16px',

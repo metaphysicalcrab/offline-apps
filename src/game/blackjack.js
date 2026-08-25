@@ -40,16 +40,14 @@ export function calculateHand(cards) {
     if (card.rank === 'A') aces++;
   }
 
-  // Reduce aces from 11 to 1 as needed
+  // Reduce aces from 11 to 1 as needed. After the loop, `aces` is the number
+  // of aces still counted as 11 — the definition of a soft hand.
   while (total > 21 && aces > 0) {
     total -= 10;
     aces--;
   }
 
-  const soft = cards.some(c => c.rank === 'A') && total <= 21 &&
-    cards.reduce((sum, c) => sum + BLACKJACK_RANK_VALUES[c.rank], 0) !== total;
-
-  return { total, soft };
+  return { total, soft: aces > 0 };
 }
 
 export function isBlackjack(cards) {
@@ -102,7 +100,10 @@ export function resolveHand(playerHand, dealerTotal, dealerBlackjack, config) {
 
   const playerResult = calculateHand(cards);
   const playerTotal = playerResult.total;
-  const playerBJ = isBlackjack(cards);
+  // Only the original two-card deal earns the natural-blackjack bonus. A
+  // two-card 21 made after a split is a regular 21 (pays 1:1), so trust the
+  // status set at deal time rather than re-deriving from the cards.
+  const playerBJ = status === HAND_STATUS.BLACKJACK;
 
   let payout = 0;
   let result = 'loss';
@@ -110,10 +111,11 @@ export function resolveHand(playerHand, dealerTotal, dealerBlackjack, config) {
   // (possibly partial) doubled stake into it — so no extra multiplier is needed.
   const totalBet = bet;
 
-  // Insurance payout
+  // Insurance pays 2:1 — the stake was already deducted when taken, so a
+  // winning insurance bet returns the stake plus twice the stake.
   let insurancePayout = 0;
   if (insuranceBet > 0) {
-    insurancePayout = dealerBlackjack ? insuranceBet * 2 : 0;
+    insurancePayout = dealerBlackjack ? insuranceBet * 3 : 0;
   }
 
   if (status === HAND_STATUS.BUST) {

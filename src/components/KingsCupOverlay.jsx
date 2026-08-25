@@ -28,8 +28,14 @@ export default function KingsCupOverlay({ card, kingCount, customRules, currentP
     <div style={styles.container}>
       <div style={styles.kingCounter} aria-label={`${kingCount} of 4 Kings drawn`}>
         {[1, 2, 3, 4].map((n) => (
-          <span key={n} style={{ fontSize: 20, opacity: n <= kingCount ? 1 : 0.2 }}>
-            👑
+          <span key={n} aria-hidden style={{
+            fontSize: 22,
+            lineHeight: 1,
+            color: 'var(--brass)',
+            opacity: n <= kingCount ? 1 : 0.22,
+            transition: 'opacity 0.3s',
+          }}>
+            ♚
           </span>
         ))}
         <span style={{ ...themeStyles?.textMuted, fontSize: 12, marginLeft: 4 }}>
@@ -39,9 +45,9 @@ export default function KingsCupOverlay({ card, kingCount, customRules, currentP
 
       {isGameOver ? (
         <div style={{ ...styles.ruleBox, ...themeStyles?.modal, textAlign: 'center' }}>
-          <div style={{ fontSize: 32 }}>🍺</div>
-          <div style={{ ...themeStyles?.textAccent, fontSize: 20, fontWeight: 'bold' }}>
-            Game Over!
+          <div aria-hidden style={{ fontSize: 34, color: 'var(--brass)' }}>♚</div>
+          <div style={{ ...themeStyles?.textAccent, fontFamily: 'var(--font-display)', fontSize: 22, letterSpacing: '0.05em' }}>
+            Game Over
           </div>
           <div style={themeStyles?.textMuted}>
             4th King drawn — drink the King's Cup!
@@ -49,7 +55,7 @@ export default function KingsCupOverlay({ card, kingCount, customRules, currentP
         </div>
       ) : (
         <div style={{ ...styles.ruleBox, ...themeStyles?.modal, animation: 'slideUp 0.3s ease-out' }}>
-          <div style={{ ...themeStyles?.textAccent, fontSize: 18, fontWeight: 600 }}>
+          <div style={{ ...themeStyles?.textAccent, fontFamily: 'var(--font-display)', fontSize: 19, letterSpacing: '0.04em' }}>
             {rule.title}
           </div>
           <div style={{ ...themeStyles?.text, fontSize: 14, lineHeight: 1.5 }}>

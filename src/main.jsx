@@ -4,8 +4,10 @@ import App from './App.jsx';
 import './index.css';
 
 // Force-clear stale service workers and caches from previous deploys.
-// The SW version is tied to the build hash — when it changes, we nuke everything.
-const APP_VERSION = '__BUILD_TIME__';
+// The SW version is tied to the build time — when it changes, we nuke everything.
+// NOTE: bare identifier, not a string — Vite's `define` only substitutes
+// identifier tokens, so quoting it would leave the placeholder unreplaced.
+const APP_VERSION = __BUILD_TIME__;
 const STORED_VERSION_KEY = 'card-app-version';
 
 async function clearStaleCache() {

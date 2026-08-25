@@ -61,8 +61,11 @@ function injectGameStyles() {
 }
 
 export default function BlackjackGame({ themeStyles, audio, haptics }) {
-  const game = useBlackjack();
   const multiplayer = useMultiplayer();
+  const [isMultiplayer, setIsMultiplayer] = useState(false);
+  // Guests are passive mirrors of the host's state — they must not run the
+  // dealer/resolve timers locally.
+  const game = useBlackjack(isMultiplayer && !multiplayer.isHost);
   const [hintMode, setHintMode] = useState('off'); // 'off' | 'before' | 'after'
   const [feedback, setFeedback] = useState(null);
   const optimalActionRef = useRef(null);
@@ -70,7 +73,6 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
   const [showRules, setShowRules] = useState(false);
   const [showStrategy, setShowStrategy] = useState(false);
   const [inLobby, setInLobby] = useState(true);
-  const [isMultiplayer, setIsMultiplayer] = useState(false);
   const [localPlayerId, setLocalPlayerId] = useState(null);
   const [turnTimeLeft, setTurnTimeLeft] = useState(null);
   const [balancePulse, setBalancePulse] = useState(false);
@@ -115,7 +117,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
       }
 
       if (action.type === 'TAKE_INSURANCE') {
-        g.takeInsurance();
+        g.takeInsurance(playerIndex);
         return;
       }
       if (action.type === 'DECLINE_INSURANCE') {
@@ -360,9 +362,9 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
       multiplayer.sendAction({ type: accept ? 'TAKE_INSURANCE' : 'DECLINE_INSURANCE' });
       return;
     }
-    if (accept) game.takeInsurance();
+    if (accept) game.takeInsurance(localPlayerIndex >= 0 ? localPlayerIndex : 0);
     else game.declineInsurance();
-  }, [game, haptics, isMultiplayer, multiplayer]);
+  }, [game, haptics, isMultiplayer, multiplayer, localPlayerIndex]);
 
   const handleDeal = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
@@ -469,49 +471,49 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
   const localPlayer = game.players[localPlayerIndex] || game.players[0];
 
   return (
-    <div style={styles.container}>
+    <div className="bj-shell" style={styles.container}>
       {/* === TOP ZONE — pinned === */}
-      <div style={styles.topZone}>
+      <div className="bj-top" style={styles.topZone}>
         {/* Top bar */}
         <div style={styles.topBar}>
           <div style={styles.topBarLeft}>
             <button
               onClick={handleLeaveTable}
-              style={styles.iconBtn}
+              style={{ ...styles.textBtn, ...themeStyles?.button }}
               aria-label="Back to lobby"
             >
-              ←
+              ‹ Lobby
             </button>
             <button
               onClick={() => setShowRules(true)}
-              style={styles.iconBtn}
+              style={{ ...styles.textBtn, ...themeStyles?.button }}
               aria-label="Rules"
             >
-              📖
+              Rules
             </button>
             <button
               onClick={() => setShowStrategy(true)}
-              style={styles.iconBtn}
+              style={{ ...styles.textBtn, ...themeStyles?.button }}
               aria-label="Strategy chart"
             >
-              📊
+              Chart
             </button>
           </div>
           <div style={styles.topBarRight}>
             <button
               onClick={() => setHintMode(m => m === 'off' ? 'before' : m === 'before' ? 'after' : 'off')}
-              style={{ ...styles.toggleBtn, ...(hintMode !== 'off' ? styles.toggleActive : {}), ...themeStyles?.button }}
+              style={{ ...styles.textBtn, ...themeStyles?.button, ...(hintMode !== 'off' ? styles.toggleActive : {}) }}
               aria-label="Cycle hint mode"
             >
-              💡 {hintMode === 'off' ? 'OFF' : hintMode === 'before' ? 'BEFORE' : 'AFTER'}
+              Hints · {hintMode === 'off' ? 'Off' : hintMode === 'before' ? 'Before' : 'After'}
             </button>
             <button
               onClick={() => setShowCount(c => !c)}
-              style={{ ...styles.toggleBtn, ...(showCount ? styles.toggleActive : {}), ...themeStyles?.button }}
+              style={{ ...styles.textBtn, ...themeStyles?.button, ...(showCount ? styles.toggleActive : {}) }}
               aria-label="Toggle count"
               aria-pressed={showCount}
             >
-              🔢 {showCount ? 'ON' : 'OFF'}
+              Count · {showCount ? 'On' : 'Off'}
             </button>
           </div>
         </div>
@@ -525,19 +527,19 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
             className="bj-banner"
             style={{
               ...styles.helperBanner,
-              background: feedback.isCorrect ? 'rgba(39,174,96,0.15)' : 'rgba(231,76,60,0.15)',
-              border: `1px solid ${feedback.isCorrect ? 'rgba(39,174,96,0.35)' : 'rgba(231,76,60,0.35)'}`,
+              background: feedback.isCorrect ? 'rgba(76,175,121,0.14)' : 'rgba(224,101,90,0.13)',
+              border: `1px solid ${feedback.isCorrect ? 'rgba(76,175,121,0.35)' : 'rgba(224,101,90,0.35)'}`,
             }}
           >
             <span style={{
               fontSize: 14,
               fontWeight: 700,
-              color: feedback.isCorrect ? '#27ae60' : '#e74c3c',
+              color: feedback.isCorrect ? 'var(--win)' : 'var(--loss)',
             }}>
-              {feedback.isCorrect ? '✓ Correct!' : '✗ Suboptimal'}
+              {feedback.isCorrect ? '✓ Correct' : '✗ Suboptimal'}
             </span>
             {!feedback.isCorrect && (
-              <span style={{ fontSize: 12, color: '#e67e22' }}>
+              <span style={{ fontSize: 12, color: 'var(--warn)' }}>
                 Optimal: {ACTION_LABELS[feedback.optimalAction]} — {feedback.explanation}
               </span>
             )}
@@ -548,14 +550,14 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
             className="bj-banner"
             style={{
               ...styles.helperBanner,
-              background: 'rgba(241,196,0,0.1)',
-              border: '1px solid rgba(241,196,0,0.25)',
+              background: 'var(--brass-faint)',
+              border: '1px solid var(--brass-soft)',
             }}
           >
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#f1c40f' }}>
-              💡 {ACTION_LABELS[hint.action]}
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--gold)' }}>
+              {ACTION_LABELS[hint.action]}
             </span>
-            <span style={{ fontSize: 12, color: '#f1c40f', opacity: 0.85 }}>
+            <span style={{ fontSize: 12, color: 'var(--gold)', opacity: 0.85 }}>
               {hint.explanation}
             </span>
           </div>
@@ -569,7 +571,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
               width: 8,
               height: 8,
               borderRadius: '50%',
-              background: multiplayer.isConnected ? '#27ae60' : '#e74c3c',
+              background: multiplayer.isConnected ? 'var(--win)' : 'var(--loss)',
             }} />
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
               {multiplayer.isConnected
@@ -583,7 +585,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
               <span style={{
                 fontSize: 11,
                 fontWeight: 700,
-                color: turnTimeLeft <= 10 ? '#e74c3c' : '#f39c12',
+                color: turnTimeLeft <= 10 ? 'var(--loss)' : 'var(--warn)',
               }}>
                 {turnTimeLeft}s
               </span>
@@ -609,13 +611,13 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
         {/* Running count display */}
         {showCount && (
           <div style={styles.countBar}>
-            <span style={{ fontSize: 12, color: '#95a5a6' }}>
-              RC: <strong style={{ color: game.runningCount >= 0 ? '#27ae60' : '#e74c3c' }}>{game.runningCount > 0 ? '+' : ''}{game.runningCount}</strong>
+            <span style={{ fontSize: 12, color: 'var(--neutral)' }}>
+              RC: <strong style={{ color: game.runningCount >= 0 ? 'var(--win)' : 'var(--loss)' }}>{game.runningCount > 0 ? '+' : ''}{game.runningCount}</strong>
             </span>
-            <span style={{ fontSize: 12, color: '#95a5a6' }}>
-              TC: <strong style={{ color: game.trueCount >= 0 ? '#27ae60' : '#e74c3c' }}>{game.trueCount > 0 ? '+' : ''}{game.trueCount}</strong>
+            <span style={{ fontSize: 12, color: 'var(--neutral)' }}>
+              TC: <strong style={{ color: game.trueCount >= 0 ? 'var(--win)' : 'var(--loss)' }}>{game.trueCount > 0 ? '+' : ''}{game.trueCount}</strong>
             </span>
-            <span style={{ fontSize: 12, color: '#95a5a6' }}>
+            <span style={{ fontSize: 12, color: 'var(--neutral)' }}>
               Decks: {game.decksRemaining}
             </span>
           </div>
@@ -636,7 +638,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
       </div>
 
       {/* === MIDDLE ZONE — scrollable === */}
-      <div ref={middleZoneRef} style={styles.middleZone}>
+      <div ref={middleZoneRef} className="bj-middle" style={styles.middleZone}>
         {/* Insurance prompt */}
         {game.phase === GAME_PHASE.INSURANCE && (
           <div style={styles.insurancePrompt}>
@@ -661,8 +663,8 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
               </button>
             </div>
             {hintMode === 'before' && (
-              <div style={{ fontSize: 11, color: '#f1c40f', textAlign: 'center' }}>
-                💡 Basic strategy: Never take insurance
+              <div style={{ fontSize: 11, color: 'var(--gold)', textAlign: 'center' }}>
+                Basic strategy: never take insurance
               </div>
             )}
           </div>
@@ -678,8 +680,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
               }}>
                 <span style={{ ...themeStyles?.textMuted, fontSize: 12 }}>
                   {player.name}
-                  {pi === localPlayerIndex && hasNPCs ? ' (You)' : ''}
-                  {isMultiplayer && pi === localPlayerIndex ? ' (You)' : ''}
+                  {pi === localPlayerIndex && (hasNPCs || isMultiplayer) && player.name !== 'You' ? ' (You)' : ''}
                   {player.isNPC && <span style={{ fontSize: 10, opacity: 0.5 }}> NPC</span>}
                 </span>
                 <span style={{ ...themeStyles?.textAccent, fontSize: 11 }}>${player.chips}</span>
@@ -687,16 +688,15 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
             ))}
           </div>
         ) : (
-          <div style={styles.playersArea}>
+          <div className="bj-players" style={styles.playersArea}>
             {game.players.map((player, pi) => (
-              <div key={pi} ref={el => playerRefs.current[pi] = el} style={{
+              <div key={pi} ref={el => playerRefs.current[pi] = el} className="bj-player" style={{
                 ...styles.playerSection,
                 ...((isMultiplayer || hasNPCs) && pi === localPlayerIndex ? styles.localPlayerSection : {}),
               }}>
                 <div style={{ ...themeStyles?.textMuted, fontSize: 11, textAlign: 'center' }}>
                   {player.name}
-                  {pi === localPlayerIndex && hasNPCs ? ' (You)' : ''}
-                  {isMultiplayer && pi === localPlayerIndex ? ' (You)' : ''}
+                  {pi === localPlayerIndex && (hasNPCs || isMultiplayer) && player.name !== 'You' ? ' (You)' : ''}
                   {player.isNPC && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.5 }}>NPC</span>}
                   {player.hands.length > 1 ? ` — Hand ${player.activeHandIndex + 1}/${player.hands.length}` : ''}
                   {(isMultiplayer || player.isNPC) && <span style={{ marginLeft: 6, fontSize: 11, opacity: 0.6 }}>${player.chips}</span>}
@@ -747,7 +747,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
       </div>
 
       {/* === BOTTOM ZONE — pinned === */}
-      <div style={styles.bottomZone}>
+      <div className="bj-bottom" style={styles.bottomZone}>
         {/* Betting phase */}
         {game.phase === GAME_PHASE.BETTING && (
           <BlackjackBetting
@@ -814,7 +814,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
           {(() => {
             const net = (localPlayer?.chips ?? 0) - game.totalBuyIn;
             return (
-              <span style={{ fontSize: 11, color: net > 0 ? '#27ae60' : net < 0 ? '#e74c3c' : '#95a5a6' }}>
+              <span style={{ fontSize: 11, color: net > 0 ? 'var(--win)' : net < 0 ? 'var(--loss)' : 'var(--neutral)' }}>
                 Net: {net > 0 ? `+$${net}` : net < 0 ? `-$${Math.abs(net)}` : '$0'}
               </span>
             );
@@ -876,25 +876,20 @@ const styles = {
     display: 'flex',
     gap: 4,
   },
-  iconBtn: {
-    background: 'none',
-    border: 'none',
-    fontSize: 18,
+  textBtn: {
+    fontSize: 11.5,
+    fontWeight: 600,
+    letterSpacing: '0.03em',
+    padding: '6px 10px',
+    borderRadius: 9,
     cursor: 'pointer',
-    padding: '4px 8px',
-    borderRadius: 8,
-  },
-  toggleBtn: {
-    fontSize: 11,
-    padding: '4px 10px',
-    borderRadius: 8,
-    cursor: 'pointer',
-    border: 'none',
     transition: 'all 0.15s',
+    whiteSpace: 'nowrap',
   },
   toggleActive: {
-    boxShadow: '0 0 0 1px rgba(241,196,0,0.4)',
-    background: 'rgba(241,196,0,0.1)',
+    boxShadow: '0 0 0 1px var(--brass-soft)',
+    background: 'var(--brass-faint)',
+    color: 'var(--brass-bright)',
   },
   connectionBar: {
     display: 'flex',
@@ -902,7 +897,7 @@ const styles = {
     justifyContent: 'center',
     gap: 8,
     padding: '4px 12px',
-    background: 'rgba(0,0,0,0.1)',
+    background: 'var(--surface)',
     borderRadius: 8,
     margin: '0 12px 4px',
   },
@@ -912,16 +907,16 @@ const styles = {
     alignItems: 'center',
     padding: '16px 20px',
     margin: '0 16px',
-    background: 'rgba(231,76,60,0.1)',
+    background: 'var(--danger-bg)',
     borderRadius: 12,
-    border: '1px solid rgba(231,76,60,0.3)',
+    border: '1px solid var(--danger-line)',
   },
   countBar: {
     display: 'flex',
     justifyContent: 'center',
     gap: 16,
     padding: '4px 12px',
-    background: 'rgba(0,0,0,0.15)',
+    background: 'var(--surface)',
     borderRadius: 8,
     margin: '0 12px',
   },
@@ -944,28 +939,23 @@ const styles = {
     gap: 6,
     padding: '4px 12px',
     borderRadius: 16,
-    background: 'rgba(255,255,255,0.04)',
+    background: 'var(--surface)',
   },
   compactPlayerChipLocal: {
-    background: 'rgba(39,174,96,0.1)',
-    boxShadow: '0 0 0 1px rgba(39,174,96,0.2)',
+    background: 'var(--brass-faint)',
+    boxShadow: '0 0 0 1px var(--brass-soft)',
   },
-  playersArea: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    padding: '4px 0',
-    gap: 8,
-  },
+  // Layout comes from the .bj-players class (responsive: column on phones,
+  // row of seats on wide screens) — keep this free of layout properties.
+  playersArea: {},
   playerSection: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     gap: 4,
-    width: '100%',
   },
   localPlayerSection: {
-    background: 'rgba(39,174,96,0.05)',
+    background: 'var(--brass-faint)',
     borderRadius: 12,
     padding: '4px 8px',
   },
@@ -981,9 +971,9 @@ const styles = {
     gap: 8,
     padding: '12px 20px',
     margin: '0 16px',
-    background: 'rgba(241,196,0,0.08)',
+    background: 'var(--brass-faint)',
     borderRadius: 12,
-    border: '1px solid rgba(241,196,0,0.2)',
+    border: '1px solid var(--brass-soft)',
   },
   insuranceActions: {
     display: 'flex',
@@ -1015,6 +1005,6 @@ const styles = {
     justifyContent: 'center',
     gap: 16,
     padding: '8px 12px',
-    borderTop: '1px solid rgba(255,255,255,0.06)',
+    borderTop: '1px solid var(--line)',
   },
 };

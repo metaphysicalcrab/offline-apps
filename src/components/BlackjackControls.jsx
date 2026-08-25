@@ -2,11 +2,11 @@ import React from 'react';
 import { BLACKJACK_ACTIONS } from '../constants.js';
 
 const ACTION_CONFIG = {
-  [BLACKJACK_ACTIONS.HIT]: { label: 'Hit', icon: '👆', color: '#27ae60' },
-  [BLACKJACK_ACTIONS.STAND]: { label: 'Stand', icon: '✋', color: '#3498db' },
-  [BLACKJACK_ACTIONS.DOUBLE]: { label: 'Double', icon: '⏫', color: '#f39c12' },
-  [BLACKJACK_ACTIONS.SPLIT]: { label: 'Split', icon: '✌️', color: '#9b59b6' },
-  [BLACKJACK_ACTIONS.SURRENDER]: { label: 'Surrender', icon: '🏳️', color: '#95a5a6' },
+  [BLACKJACK_ACTIONS.HIT]: { label: 'Hit', accent: 'var(--win)' },
+  [BLACKJACK_ACTIONS.STAND]: { label: 'Stand', accent: '#5B8FBF' },
+  [BLACKJACK_ACTIONS.DOUBLE]: { label: 'Double', accent: 'var(--warn)' },
+  [BLACKJACK_ACTIONS.SPLIT]: { label: 'Split', accent: '#9B6BB3' },
+  [BLACKJACK_ACTIONS.SURRENDER]: { label: 'Surrender', accent: 'var(--neutral)' },
 };
 
 export default function BlackjackControls({
@@ -44,8 +44,8 @@ export default function BlackjackControls({
               }}
               aria-label={label}
             >
-              <span style={{ fontSize: 18 }}>{cfg.icon}</span>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
+              <span style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: '0.02em' }}>{label}</span>
+              <span aria-hidden style={{ ...styles.accentRule, background: cfg.accent }} />
             </button>
           );
         })}
@@ -72,16 +72,22 @@ const styles = {
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    padding: '12px 8px',
+    gap: 5,
+    padding: '13px 8px 10px',
     borderRadius: 12,
-    border: 'none',
     cursor: 'pointer',
     transition: 'all 0.15s',
-    minHeight: 56,
+    minHeight: 54,
+  },
+  accentRule: {
+    display: 'block',
+    width: 22,
+    height: 3,
+    borderRadius: 2,
+    opacity: 0.85,
   },
   hintedBtn: {
-    boxShadow: '0 0 0 2px rgba(241,196,0,0.5)',
-    background: 'rgba(241,196,0,0.1)',
+    boxShadow: '0 0 0 2px var(--brass-soft)',
+    background: 'var(--brass-faint)',
   },
 };

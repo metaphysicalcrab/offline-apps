@@ -1,28 +1,38 @@
 import React from 'react';
 import { CHIP_DENOMINATIONS } from '../constants.js';
 
+// Classic casino colorway: red 5, green 25, black 100, purple 500.
 const CHIP_COLORS = {
-  5: { bg: '#e74c3c', border: '#c0392b', label: 'white' },
-  25: { bg: '#27ae60', border: '#1e8449', label: 'white' },
-  100: { bg: '#2c3e50', border: '#1a252f', label: 'white' },
-  500: { bg: '#8e44ad', border: '#6c3483', label: 'white' },
+  5: { bg: '#a8403a', deep: '#7e2b27' },
+  25: { bg: '#2e7d52', deep: '#205c3b' },
+  100: { bg: '#2b2b35', deep: '#191920' },
+  500: { bg: '#6c4e93', deep: '#503a70' },
 };
 
+const CHIP_STOCK = '#f2ecda';
+
 function ChipButton({ value, onTap, disabled }) {
-  const colors = CHIP_COLORS[value];
+  const c = CHIP_COLORS[value];
   return (
     <button
       onClick={() => onTap(value)}
       disabled={disabled}
       style={{
         ...styles.chip,
-        background: disabled ? 'rgba(128,128,128,0.3)' : colors.bg,
-        borderColor: disabled ? 'rgba(128,128,128,0.3)' : colors.border,
-        opacity: disabled ? 0.4 : 1,
+        // Edge spots — the alternating stripes on a real chip's rim.
+        background: `repeating-conic-gradient(${CHIP_STOCK} 0deg 16deg, ${c.bg} 16deg 60deg)`,
+        boxShadow: `0 3px 10px rgba(0,0,0,0.35), inset 0 0 0 1px ${c.deep}`,
+        opacity: disabled ? 0.35 : 1,
+        filter: disabled ? 'grayscale(0.7)' : 'none',
       }}
       aria-label={`Bet $${value}`}
     >
-      <span style={styles.chipValue}>${value}</span>
+      <span style={{
+        ...styles.chipInner,
+        background: `radial-gradient(circle at 50% 38%, ${c.bg} 0%, ${c.deep} 100%)`,
+      }}>
+        <span className="display-num" style={styles.chipValue}>${value}</span>
+      </span>
     </button>
   );
 }
@@ -45,9 +55,11 @@ export default function BlackjackBetting({
   const allBetsPlaced = players.every(p => p.hands[0]?.bet > 0);
   const isBroke = player.chips <= 0 && currentBet === 0;
 
+  // Chips aren't deducted until the deal, so `player.chips` is the full
+  // balance during betting — the whole bet must fit inside it.
   const addChip = (value) => {
     const newBet = currentBet + value;
-    if (newBet <= player.chips + currentBet) {
+    if (newBet <= player.chips) {
       onPlaceBet(localPlayerIndex, newBet);
     }
   };
@@ -64,12 +76,12 @@ export default function BlackjackBetting({
 
   return (
     <div style={styles.container}>
-      <div style={{ ...themeStyles?.text, fontSize: 13, textAlign: 'center', opacity: 0.6 }}>
+      <div style={{ ...themeStyles?.textMuted, fontSize: 11, textAlign: 'center', letterSpacing: '0.24em', fontWeight: 600 }}>
         PLACE YOUR BET
       </div>
 
       <div style={styles.betDisplay}>
-        <span style={{ ...themeStyles?.textAccent, fontSize: 32, fontWeight: 700 }}>
+        <span className="display-num" style={{ ...themeStyles?.textAccent, fontSize: 36 }}>
           ${currentBet}
         </span>
       </div>
@@ -80,7 +92,7 @@ export default function BlackjackBetting({
             key={val}
             value={val}
             onTap={addChip}
-            disabled={player.chips < val}
+            disabled={player.chips - currentBet < val}
           />
         ))}
       </div>
@@ -134,16 +146,16 @@ export default function BlackjackBetting({
           {players.map((p, i) => (
             <div key={i} style={{
               ...styles.betStatusBadge,
-              background: p.hands[0]?.bet > 0 ? 'rgba(39,174,96,0.1)' : 'rgba(255,255,255,0.05)',
+              background: p.hands[0]?.bet > 0 ? 'color-mix(in srgb, var(--win) 10%, transparent)' : 'var(--surface)',
               border: p.hands[0]?.bet > 0
-                ? '1px solid rgba(39,174,96,0.3)'
-                : '1px solid rgba(255,255,255,0.1)',
+                ? '1px solid color-mix(in srgb, var(--win) 32%, transparent)'
+                : '1px solid var(--line)',
             }}>
               <span style={{ ...themeStyles?.text, fontSize: 11 }}>{p.name}</span>
               <span style={{
                 fontSize: 11,
                 fontWeight: 600,
-                color: p.hands[0]?.bet > 0 ? '#27ae60' : '#95a5a6',
+                color: p.hands[0]?.bet > 0 ? 'var(--win)' : 'var(--neutral)',
               }}>
                 {p.hands[0]?.bet > 0 ? `$${p.hands[0].bet}` : '...'}
               </span>
@@ -153,7 +165,7 @@ export default function BlackjackBetting({
       )}
 
       {isBroke && (
-        <div style={{ ...themeStyles?.text, fontSize: 12, textAlign: 'center', color: '#e74c3c' }}>
+        <div style={{ fontSize: 12, textAlign: 'center', color: 'var(--loss)' }}>
           You're out of chips — add funds to keep playing.
         </div>
       )}
@@ -212,21 +224,30 @@ const styles = {
     flexWrap: 'wrap',
   },
   chip: {
-    width: 60,
-    height: 60,
+    width: 62,
+    height: 62,
     borderRadius: '50%',
-    border: '3px solid',
+    border: 'none',
+    padding: 0,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     cursor: 'pointer',
-    transition: 'transform 0.15s, opacity 0.15s',
-    boxShadow: '0 3px 10px rgba(0,0,0,0.3)',
+    transition: 'transform 0.15s, opacity 0.15s, filter 0.15s',
+  },
+  chipInner: {
+    width: 46,
+    height: 46,
+    borderRadius: '50%',
+    border: '1px dashed rgba(242,236,218,0.55)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chipValue: {
-    color: 'white',
-    fontWeight: 700,
-    fontSize: 13,
+    color: '#f2ecda',
+    fontSize: 14,
+    textShadow: '0 1px 2px rgba(0,0,0,0.4)',
   },
   actionsRow: {
     display: 'flex',
