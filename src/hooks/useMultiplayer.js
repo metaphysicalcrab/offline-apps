@@ -10,16 +10,15 @@ async function getPeer() {
   return PeerClass;
 }
 
-function generateRoomCode() {
+function generateRoomCode(tag) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no ambiguous chars
   let code = '';
   for (let i = 0; i < 4; i++) {
     code += chars[Math.floor(Math.random() * chars.length)];
   }
-  return `BJ-${code}`;
+  return `${tag}-${code}`;
 }
 
-const PEER_PREFIX = 'draw-bj-';
 const MAX_RECONNECT_ATTEMPTS = 3;
 const RECONNECT_DELAYS = [1000, 2000, 4000]; // exponential backoff
 const PEER_CONNECT_TIMEOUT_MS = 8000;
@@ -29,11 +28,21 @@ const PEER_CONFIG = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
+      // Free TURN relay (Open Relay / metered.ca). STUN alone fails when both
+      // peers sit behind strict NATs (common on cellular); relaying over
+      // 443/tcp also gets through restrictive firewalls. Vercel is never
+      // involved — signaling is PeerJS cloud, gameplay is direct WebRTC.
+      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
     ],
   },
 };
 
-export function useMultiplayer() {
+// `gameTag` namespaces rooms per game ('BJ' blackjack, 'HE' hold'em, ...) so a
+// blackjack code can't land you at a hold'em table.
+export function useMultiplayer(gameTag = 'BJ') {
+  const PEER_PREFIX = `draw-${gameTag.toLowerCase()}-`;
   const [isHost, setIsHost] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [roomCode, setRoomCode] = useState(null);
@@ -100,7 +109,7 @@ export function useMultiplayer() {
       setError(null);
       setIsConnecting(true);
       const Peer = await getPeer();
-      const code = generateRoomCode();
+      const code = generateRoomCode(gameTag);
       const peerId = PEER_PREFIX + code;
 
       const peer = new Peer(peerId, PEER_CONFIG);

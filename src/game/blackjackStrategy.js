@@ -19,7 +19,7 @@ const HARD_TABLE = {
   8:  [H,H,H,H,H,H,H,H,H,H],
   9:  [H,D,D,D,D,H,H,H,H,H],
   10: [D,D,D,D,D,D,D,D,H,H],
-  11: [D,D,D,D,D,D,D,D,D,D],
+  11: [D,D,D,D,D,D,D,D,D,H],  // 11 vs A hits under S17 (doubles under H17)
   12: [H,H,S,S,S,H,H,H,H,H],
   13: [S,S,S,S,S,H,H,H,H,H],
   14: [S,S,S,S,S,H,H,H,H,H],
@@ -58,6 +58,18 @@ const PAIR_TABLE = {
   '10': [S,S,S,S,S,S,S,S,S,S],
 };
 
+// Deviations when the dealer HITS soft 17 (H17) — everything else follows the
+// S17 base tables above. Keys: `<hard|soft>-<total>-<dealerIdx>`.
+const H17_OVERRIDES = {
+  'hard-11-9': D,   // 11 vs A: double
+  'hard-15-9': R,   // 15 vs A: surrender (else hit)
+  'hard-17-9': R,   // 17 vs A: surrender (else stand)
+  'soft-18-0': D,   // A,7 vs 2: double (else stand)
+  'soft-19-4': D,   // A,8 vs 6: double (else stand)
+};
+
+const DEFAULT_RULES = { dealerStandsSoft17: true };
+
 function dealerIndex(dealerUpCard) {
   const rank = dealerUpCard.rank;
   if (rank === 'A') return 9;
@@ -65,15 +77,20 @@ function dealerIndex(dealerUpCard) {
   return val[rank] ?? 0;
 }
 
-export function getOptimalAction(playerCards, dealerUpCard, availableActions) {
+export function getOptimalAction(playerCards, dealerUpCard, availableActions, rules = DEFAULT_RULES) {
   const idx = dealerIndex(dealerUpCard);
   const { total, soft } = calculateHand(playerCards);
+  const isH17 = rules && rules.dealerStandsSoft17 === false;
   let action;
 
   // Check pairs first
   if (playerCards.length === 2 && playerCards[0].rank === playerCards[1].rank) {
     const pairRank = playerCards[0].rank === 'J' || playerCards[0].rank === 'Q' || playerCards[0].rank === 'K'
       ? '10' : playerCards[0].rank;
+    // H17: surrender 8,8 vs A when allowed (otherwise split as usual).
+    if (isH17 && pairRank === '8' && idx === 9 && availableActions.includes(R)) {
+      return R;
+    }
     const pairAction = PAIR_TABLE[pairRank]?.[idx];
     if (pairAction && availableActions.includes(pairAction)) {
       return pairAction;
@@ -84,10 +101,12 @@ export function getOptimalAction(playerCards, dealerUpCard, availableActions) {
   // Soft hands
   if (soft && total >= 13 && total <= 20) {
     action = SOFT_TABLE[total]?.[idx] ?? H;
+    if (isH17) action = H17_OVERRIDES[`soft-${total}-${idx}`] ?? action;
   } else {
     // Hard hands
     const lookupTotal = Math.min(21, Math.max(5, total));
     action = HARD_TABLE[lookupTotal]?.[idx] ?? H;
+    if (isH17) action = H17_OVERRIDES[`hard-${lookupTotal}-${idx}`] ?? action;
   }
 
   // Fallback if action not available
@@ -98,7 +117,11 @@ export function getOptimalAction(playerCards, dealerUpCard, availableActions) {
       if (soft && total >= 18) return availableActions.includes(S) ? S : H;
       return availableActions.includes(H) ? H : S;
     }
-    if (action === R) return availableActions.includes(H) ? H : S;
+    // Surrender-unavailable: hard 17 stands, the 15/16 spots hit.
+    if (action === R) {
+      if (!soft && total >= 17) return availableActions.includes(S) ? S : H;
+      return availableActions.includes(H) ? H : S;
+    }
     if (action === P) return availableActions.includes(H) ? H : S;
     return H;
   }
@@ -154,11 +177,20 @@ export function getDecksRemaining(shoeSize, deckCount) {
   return Math.max(0.5, Math.round((shoeSize / 52) * 10) / 10);
 }
 
-// Strategy chart data for display
-export function getStrategyChartData() {
+// Strategy chart data for display; pass rules to see the H17 chart.
+export function getStrategyChartData(rules = DEFAULT_RULES) {
+  const isH17 = rules && rules.dealerStandsSoft17 === false;
+  const overlay = (tables, kind) => {
+    const out = {};
+    for (const [total, row] of Object.entries(tables)) {
+      out[total] = row.map((cell, idx) =>
+        isH17 ? (H17_OVERRIDES[`${kind}-${total}-${idx}`] ?? cell) : cell);
+    }
+    return out;
+  };
   return {
-    hard: HARD_TABLE,
-    soft: SOFT_TABLE,
+    hard: overlay(HARD_TABLE, 'hard'),
+    soft: overlay(SOFT_TABLE, 'soft'),
     pairs: PAIR_TABLE,
     dealerColumns: ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'A'],
   };

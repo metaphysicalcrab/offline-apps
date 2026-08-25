@@ -201,39 +201,47 @@ input, textarea {
   background: var(--surface);
 }
 
-.mode-tabs {
+/* Game switcher — the current game's name in the header opens the picker. */
+.game-switch {
   grid-column: 1 / -1;
   display: flex;
-  gap: 2px;
-  padding: 3px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.mode-tabs::-webkit-scrollbar { display: none; }
-
-.mode-tab {
-  flex: 1;
-  white-space: nowrap;
-  padding: 8px 12px;
-  border-radius: 9px;
-  border: none;
-  background: none;
-  color: var(--ink-muted);
-  font-size: 12.5px;
+  color: var(--ink);
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.04em;
   cursor: pointer;
-  transition: color 0.2s, background 0.2s, box-shadow 0.2s;
+  transition: background 0.2s, box-shadow 0.2s;
 }
 
-.mode-tab[aria-selected='true'] {
+.game-switch:hover {
   background: var(--surface-strong);
-  color: var(--brass-bright);
-  box-shadow: inset 0 0 0 1px var(--brass-soft);
+}
+
+.game-switch .switch-glyph {
+  color: var(--brass);
+  font-size: 15px;
+}
+
+.game-switch .switch-caret {
+  color: var(--ink-muted);
+  font-size: 10px;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 380px) {
+  .picker-grid { grid-template-columns: 1fr; }
 }
 
 @media (min-width: 860px) {
@@ -243,13 +251,24 @@ input, textarea {
   }
   .brand { grid-column: 1; grid-row: 1; }
   .header-actions { grid-column: 3; grid-row: 1; justify-self: end; }
-  .mode-tabs {
+  .game-switch {
     grid-column: 2;
     grid-row: 1;
     justify-self: center;
-    flex: 0 1 auto;
+    min-width: 240px;
   }
-  .mode-tab { flex: 0 0 auto; padding: 8px 18px; }
+}
+
+/* Placeholder panel for games not yet wired up. */
+.coming-soon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  padding: 40px 24px;
+  text-align: center;
 }
 
 /* --- Play area (non-blackjack modes) -------------------------- */

@@ -59,9 +59,9 @@ function StrategyTable({ title, data, rowLabels, dealerColumns, themeStyles }) {
   );
 }
 
-export default function BlackjackStrategy({ onClose, themeStyles }) {
+export default function BlackjackStrategy({ onClose, themeStyles, rules }) {
   const [activeTab, setActiveTab] = useState('hard');
-  const chartData = getStrategyChartData();
+  const chartData = getStrategyChartData(rules);
 
   useEffect(() => {
     const handleKey = (e) => { if (e.key === 'Escape') onClose(); };

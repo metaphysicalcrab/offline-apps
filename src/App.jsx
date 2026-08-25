@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { GAME_MODES, HAPTIC_PATTERNS } from './constants.js';
 import { useDeck } from './hooks/useDeck.js';
 import { useGameMode } from './hooks/useGameMode.js';
@@ -8,9 +8,10 @@ import { useHaptics } from './hooks/useHaptics.js';
 import { useShake } from './hooks/useShake.js';
 import { useTheme } from './hooks/useTheme.js';
 import { useAppearance } from './hooks/useAppearance.js';
+import { getGame } from './games.js';
 import Card from './components/Card.jsx';
 import DeckControls from './components/DeckControls.jsx';
-import GameModeSelector from './components/GameModeSelector.jsx';
+import GamePicker from './components/GamePicker.jsx';
 import HighLowControls from './components/HighLowControls.jsx';
 import KingsCupOverlay from './components/KingsCupOverlay.jsx';
 import TurnTracker from './components/TurnTracker.jsx';
@@ -20,6 +21,10 @@ import RulesEditor from './components/RulesEditor.jsx';
 import ActiveRulesList from './components/ActiveRulesList.jsx';
 import HowToPlay from './components/HowToPlay.jsx';
 import BlackjackGame from './components/BlackjackGame.jsx';
+import RideTheBusGame from './components/RideTheBusGame.jsx';
+import VideoPokerGame from './components/VideoPokerGame.jsx';
+import BaccaratGame from './components/BaccaratGame.jsx';
+import HoldemGame from './components/HoldemGame.jsx';
 
 export default function App() {
   const { theme, themeStyles, toggleTheme } = useTheme();
@@ -33,7 +38,27 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
   const [lastOutcome, setLastOutcome] = useState(null);
+
+  // Deep link: /?join=BJ-XXXX (from a scanned QR) jumps straight into the
+  // blackjack join flow with the code prefilled. Read once, then clean the URL.
+  const [pendingJoinCode] = useState(() => {
+    try {
+      const code = new URLSearchParams(window.location.search).get('join');
+      if (code) window.history.replaceState({}, '', window.location.pathname);
+      return code ? code.toUpperCase() : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!pendingJoinCode) return;
+    // The room-code prefix says which game the QR came from.
+    const target = pendingJoinCode.startsWith('HE') ? GAME_MODES.HOLDEM : GAME_MODES.BLACKJACK;
+    if (gameMode.mode !== target) gameMode.setMode(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDraw = useCallback(() => {
     const result = deck.draw();
@@ -85,11 +110,21 @@ export default function App() {
     setLastOutcome(null);
   }, [deck.reset, gameMode]);
 
+  const currentGame = getGame(gameMode.mode);
+  const hasActiveState = gameMode.activeRules?.length > 0 || gameMode.streak > 0 || gameMode.kingCount > 0;
+
+  const handleSelectGame = useCallback((id) => {
+    setShowPicker(false);
+    if (id === gameMode.mode) return;
+    if (hasActiveState && !confirm('Switch game? This will reset your current progress.')) return;
+    gameMode.setMode(id);
+  }, [gameMode, hasActiveState]);
+
   return (
     <div style={{
       ...themeStyles.app,
       fontFamily: appearance.fontFamily,
-      ...(gameMode.mode === GAME_MODES.BLACKJACK ? { height: '100dvh', maxHeight: '100dvh', overflow: 'hidden' } : {}),
+      ...(currentGame.tableLayout ? { height: '100dvh', maxHeight: '100dvh', overflow: 'hidden' } : {}),
     }}>
       <header className="app-header" style={themeStyles.header}>
         <div className="brand" aria-label="Draw">
@@ -106,12 +141,16 @@ export default function App() {
             <SettingsIcon />
           </button>
         </div>
-        <GameModeSelector
-          mode={gameMode.mode}
-          setMode={gameMode.setMode}
-          hasActiveState={gameMode.activeRules?.length > 0 || gameMode.streak > 0 || gameMode.kingCount > 0}
-          themeStyles={themeStyles}
-        />
+        <button
+          className="game-switch"
+          onClick={() => setShowPicker(true)}
+          aria-label={`Current game: ${currentGame.name}. Choose a game`}
+          aria-haspopup="dialog"
+        >
+          <span aria-hidden className="switch-glyph">{currentGame.glyph}</span>
+          {currentGame.name}
+          <span aria-hidden className="switch-caret">▼</span>
+        </button>
       </header>
 
       {gameMode.mode === GAME_MODES.BLACKJACK ? (
@@ -119,6 +158,26 @@ export default function App() {
           themeStyles={themeStyles}
           audio={audio}
           haptics={haptics}
+          initialJoinCode={pendingJoinCode}
+        />
+      ) : gameMode.mode === GAME_MODES.RIDE_THE_BUS ? (
+        <RideTheBusGame
+          themeStyles={themeStyles}
+          audio={audio}
+          haptics={haptics}
+          turns={turns}
+          appearance={appearance}
+        />
+      ) : gameMode.mode === GAME_MODES.VIDEO_POKER ? (
+        <VideoPokerGame themeStyles={themeStyles} audio={audio} haptics={haptics} />
+      ) : gameMode.mode === GAME_MODES.BACCARAT ? (
+        <BaccaratGame themeStyles={themeStyles} audio={audio} haptics={haptics} />
+      ) : gameMode.mode === GAME_MODES.HOLDEM ? (
+        <HoldemGame
+          themeStyles={themeStyles}
+          audio={audio}
+          haptics={haptics}
+          initialJoinCode={pendingJoinCode?.startsWith('HE') ? pendingJoinCode : null}
         />
       ) : (
         <main className="play-area">
@@ -219,6 +278,15 @@ export default function App() {
         <HowToPlay
           mode={gameMode.mode}
           onClose={() => setShowHowToPlay(false)}
+          themeStyles={themeStyles}
+        />
+      )}
+
+      {showPicker && (
+        <GamePicker
+          currentMode={gameMode.mode}
+          onSelect={handleSelectGame}
+          onClose={() => setShowPicker(false)}
           themeStyles={themeStyles}
         />
       )}

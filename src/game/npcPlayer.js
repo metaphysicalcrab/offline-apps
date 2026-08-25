@@ -39,8 +39,8 @@ export function getNPCBet(chips) {
 
 const MISTAKE_RATE = 0.1;
 
-export function getNPCAction(hand, dealerUpCard, availableActions) {
-  const optimal = getOptimalAction(hand.cards, dealerUpCard, availableActions);
+export function getNPCAction(hand, dealerUpCard, availableActions, rules) {
+  const optimal = getOptimalAction(hand.cards, dealerUpCard, availableActions, rules);
   // ~10% chance of suboptimal play
   if (Math.random() < MISTAKE_RATE) {
     const alternatives = availableActions.filter(a => a !== optimal);

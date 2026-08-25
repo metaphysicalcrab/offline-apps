@@ -18,7 +18,11 @@ export const GAME_MODES = {
   FREE_DRAW: 'free-draw',
   KINGS_CUP: 'kings-cup',
   HIGH_LOW: 'high-low',
+  RIDE_THE_BUS: 'ride-the-bus',
   BLACKJACK: 'blackjack',
+  VIDEO_POKER: 'video-poker',
+  BACCARAT: 'baccarat',
+  HOLDEM: 'holdem',
 };
 
 export const STORAGE_KEYS = {
@@ -42,6 +46,14 @@ export const STORAGE_KEYS = {
   BLACKJACK_STATS: 'card-app-bj-stats',
   BLACKJACK_SETTINGS: 'card-app-bj-settings',
   BLACKJACK_LAST_BET: 'card-app-bj-last-bet',
+  BLACKJACK_ROUND_HISTORY: 'card-app-bj-rounds',
+  DRILL_STATS: 'card-app-drill-stats',
+  COUNT_TRAINER_STATS: 'card-app-count-stats',
+  VIDEO_POKER_CREDITS: 'card-app-vp-credits',
+  VIDEO_POKER_STATS: 'card-app-vp-stats',
+  BACCARAT_CHIPS: 'card-app-bac-chips',
+  BACCARAT_HISTORY: 'card-app-bac-history',
+  HOLDEM_CHIPS: 'card-app-he-chips',
 };
 
 export const AUDIO_PARAMS = {

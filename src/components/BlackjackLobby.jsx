@@ -1,11 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { getRandomNPCName } from '../game/npcPlayer.js';
+import BlackjackTableRules from './BlackjackTableRules.jsx';
+import BlackjackPractice from './BlackjackPractice.jsx';
+import BlackjackStats from './BlackjackStats.jsx';
 
 export default function BlackjackLobby({
   multiplayer,
   onStartSolo,
   onStartMultiplayer,
   themeStyles,
+  initialJoinCode = null,
+  game,
+  audio,
+  haptics,
 }) {
   // Guest: auto-transition when host starts the game
   useEffect(() => {
@@ -13,11 +20,34 @@ export default function BlackjackLobby({
       onStartMultiplayer({ isHost: false });
     }
   }, [multiplayer.gameState, multiplayer.isHost]);
-  const [mode, setMode] = useState(null); // null, 'solo', 'create', 'join'
+  // null, 'solo', 'create', 'join', 'practice' — a scanned QR deep-links
+  // straight into the join flow with the code prefilled.
+  const [mode, setMode] = useState(initialJoinCode ? 'join' : null);
   const [playerName, setPlayerName] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(initialJoinCode || '');
   const [copied, setCopied] = useState(false);
   const [npcPlayers, setNpcPlayers] = useState([]);
+  const [showTableRules, setShowTableRules] = useState(false);
+  const [showStats, setShowStats] = useState(false);
+
+  // Scan-to-join QR for the host's room (lazy-loaded with the multiplayer flow).
+  const [qrDataUrl, setQrDataUrl] = useState(null);
+  useEffect(() => {
+    if (!(multiplayer.isConnected && multiplayer.isHost && multiplayer.roomCode)) {
+      setQrDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    import('qrcode-generator').then((mod) => {
+      if (cancelled) return;
+      const qrcode = mod.default || mod;
+      const qr = qrcode(0, 'M');
+      qr.addData(`${window.location.origin}/?join=${multiplayer.roomCode}`);
+      qr.make();
+      setQrDataUrl(qr.createDataURL(5, 4));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [multiplayer.isConnected, multiplayer.isHost, multiplayer.roomCode]);
 
   const addNPC = () => {
     if (npcPlayers.length >= 5) return;
@@ -71,6 +101,13 @@ export default function BlackjackLobby({
               {copied ? 'Copied!' : 'Tap to copy'}
             </span>
           </button>
+
+          {qrDataUrl && (
+            <div style={styles.qrWrap}>
+              <img src={qrDataUrl} alt={`QR code to join room ${multiplayer.roomCode}`} style={styles.qrImg} />
+              <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>Scan to join</span>
+            </div>
+          )}
 
           <div style={styles.playersList}>
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
@@ -246,6 +283,19 @@ export default function BlackjackLobby({
     );
   }
 
+  // Practice hub (strategy drill + counting trainer)
+  if (mode === 'practice') {
+    return (
+      <BlackjackPractice
+        config={game.config}
+        themeStyles={themeStyles}
+        audio={audio}
+        haptics={haptics}
+        onBack={() => setMode(null)}
+      />
+    );
+  }
+
   // Main lobby menu
   return (
     <div style={styles.container}>
@@ -294,7 +344,51 @@ export default function BlackjackLobby({
             <div style={{ fontSize: 11, opacity: 0.75 }}>Enter a room code</div>
           </div>
         </button>
+
+        <button
+          onClick={() => setMode('practice')}
+          style={{ ...styles.menuBtn, ...themeStyles?.button }}
+        >
+          <span aria-hidden style={{ ...styles.menuGlyph, color: 'var(--card-red)' }}>♦</span>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>Practice</div>
+            <div style={{ fontSize: 11, opacity: 0.75 }}>Strategy drills and card counting</div>
+          </div>
+        </button>
+
+        <div style={styles.subRow}>
+          <button
+            onClick={() => setShowTableRules(true)}
+            style={{ ...styles.subBtn, ...themeStyles?.button }}
+          >
+            Table Rules · {game.config.dealerStandsSoft17 ? 'S17' : 'H17'} · {game.config.deckCount} decks
+          </button>
+          <button
+            onClick={() => setShowStats(true)}
+            style={{ ...styles.subBtn, ...themeStyles?.button }}
+          >
+            Stats
+          </button>
+        </div>
       </div>
+
+      {showTableRules && (
+        <BlackjackTableRules
+          config={game.config}
+          onApply={game.updateConfig}
+          onClose={() => setShowTableRules(false)}
+          themeStyles={themeStyles}
+        />
+      )}
+
+      {showStats && (
+        <BlackjackStats
+          stats={game.stats}
+          roundHistory={game.roundHistory}
+          onClose={() => setShowStats(false)}
+          themeStyles={themeStyles}
+        />
+      )}
     </div>
   );
 }
@@ -393,6 +487,33 @@ const styles = {
     width: 28,
     textAlign: 'center',
     flexShrink: 0,
+  },
+  subRow: {
+    display: 'flex',
+    gap: 8,
+    marginTop: 2,
+  },
+  subBtn: {
+    flex: 1,
+    padding: '10px 12px',
+    borderRadius: 10,
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  qrWrap: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 4,
+  },
+  qrImg: {
+    width: 148,
+    height: 148,
+    borderRadius: 10,
+    background: '#fff',
+    imageRendering: 'pixelated',
   },
   addNpcBtn: {
     padding: '10px 16px',

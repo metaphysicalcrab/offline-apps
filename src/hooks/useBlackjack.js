@@ -467,6 +467,16 @@ function reducer(state, action) {
       return createInitialState({ config: state.config, initialChips: action.initialChips });
     }
 
+    case 'APPLY_CONFIG': {
+      // New table rules take a fresh shoe and deal, so only apply between
+      // hands. The human's bankroll carries over; NPCs re-join on next start.
+      if (state.phase !== GAME_PHASE.BETTING && state.phase !== GAME_PHASE.ROUND_OVER) {
+        return state;
+      }
+      const human = state.players.find(p => !p.isNPC);
+      return createInitialState({ config: action.config, initialChips: human?.chips });
+    }
+
     case 'SYNC_STATE': {
       // Guest receives full state from host — replace everything except config
       return { ...action.state, config: state.config };
@@ -557,6 +567,8 @@ function advanceToNextHand(state) {
   return { ...state, phase: GAME_PHASE.DEALER_TURN };
 }
 
+const ROUND_HISTORY_MAX = 200;
+
 // `isPassive` marks a multiplayer guest: its state is a mirror of the host's
 // (via SYNC_STATE), so it must never run the dealer/resolve timers itself.
 export function useBlackjack(isPassive = false) {
@@ -566,8 +578,10 @@ export function useBlackjack(isPassive = false) {
   });
   const [savedSettings, setSavedSettings] = useLocalStorage(STORAGE_KEYS.BLACKJACK_SETTINGS, BLACKJACK_CONFIG);
   const [lastBet, setLastBet] = useLocalStorage(STORAGE_KEYS.BLACKJACK_LAST_BET, 25);
+  const [roundHistory, setRoundHistory] = useLocalStorage(STORAGE_KEYS.BLACKJACK_ROUND_HISTORY, []);
 
-  const config = savedSettings;
+  // Merge over defaults so settings saved by older versions gain new keys.
+  const config = { ...BLACKJACK_CONFIG, ...savedSettings };
   // Restore the persisted bankroll for the local human player.
   const [state, dispatch] = useReducer(
     reducer,
@@ -624,6 +638,16 @@ export function useBlackjack(isPassive = false) {
         }
         return newStats;
       });
+      // Ring buffer of the human's round results — feeds the stats dashboard.
+      const humanIndex = state.players.findIndex(p => !p.isNPC);
+      const human = humanIndex >= 0 ? state.players[humanIndex] : null;
+      const res = humanIndex >= 0 ? state.results[humanIndex] : null;
+      if (human && res) {
+        const net = res.hands.reduce(
+          (sum, h) => sum + (h.payout || 0) - (h.bet || 0), 0,
+        ) - human.hands.reduce((sum, h) => sum + (h.insuranceBet || 0), 0);
+        setRoundHistory(prev => [...prev, { net, chips: human.chips }].slice(-ROUND_HISTORY_MAX));
+      }
     }
   }, [state.phase]);
 
@@ -656,6 +680,11 @@ export function useBlackjack(isPassive = false) {
     const human = stateRef.current.players.find(p => !p.isNPC);
     setSavedChips((human?.chips ?? config.startingChips) + amount);
   }, [config.startingChips, setSavedChips]);
+  const updateConfig = useCallback((partial) => {
+    const next = { ...stateRef.current.config, ...partial };
+    setSavedSettings(next);
+    dispatch({ type: 'APPLY_CONFIG', config: next });
+  }, [setSavedSettings]);
   const addPlayer = useCallback((name, id, isNPC) => dispatch({ type: 'ADD_PLAYER', name, id, isNPC }), []);
   const removePlayer = useCallback((idxOrId) => {
     if (typeof idxOrId === 'string') {
@@ -690,6 +719,8 @@ export function useBlackjack(isPassive = false) {
     lastBet,
     totalBuyIn,
     stats: savedStats,
+    roundHistory,
+    updateConfig,
     runningCount,
     trueCount,
     decksRemaining,

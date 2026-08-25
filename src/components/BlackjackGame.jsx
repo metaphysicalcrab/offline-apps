@@ -60,7 +60,7 @@ function injectGameStyles() {
   document.head.appendChild(style);
 }
 
-export default function BlackjackGame({ themeStyles, audio, haptics }) {
+export default function BlackjackGame({ themeStyles, audio, haptics, initialJoinCode = null }) {
   const multiplayer = useMultiplayer();
   const [isMultiplayer, setIsMultiplayer] = useState(false);
   // Guests are passive mirrors of the host's state — they must not run the
@@ -207,7 +207,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
     );
     if (actions.length === 0) return;
 
-    const action = getNPCAction(hand, game.dealer.cards[0], actions);
+    const action = getNPCAction(hand, game.dealer.cards[0], actions, game.config);
     const delay = getNPCActionDelay();
 
     const timer = setTimeout(() => {
@@ -287,7 +287,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
   // Compute optimal action (needed for both 'before' and 'after' modes)
   const computedHint = isPlayerTurn && activeHand && game.dealer.cards.length > 0
     ? (() => {
-        const action = getOptimalAction(activeHand.cards, game.dealer.cards[0], availableActions);
+        const action = getOptimalAction(activeHand.cards, game.dealer.cards[0], availableActions, game.config);
         const explanation = getActionExplanation(action, activeHand.cards, game.dealer.cards[0]);
         return { action, explanation };
       })()
@@ -464,6 +464,10 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
         onStartSolo={handleStartSolo}
         onStartMultiplayer={handleStartMultiplayer}
         themeStyles={themeStyles}
+        initialJoinCode={initialJoinCode}
+        game={game}
+        audio={audio}
+        haptics={haptics}
       />
     );
   }
@@ -835,6 +839,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics }) {
         <BlackjackStrategy
           onClose={() => setShowStrategy(false)}
           themeStyles={themeStyles}
+          rules={game.config}
         />
       )}
     </div>
