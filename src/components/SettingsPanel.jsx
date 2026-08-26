@@ -32,7 +32,7 @@ export default function SettingsPanel({
         onClick={(e) => e.stopPropagation()}
       >
         <div style={styles.header}>
-          <span style={{ ...themeStyles?.text, fontSize: 18, fontWeight: 'bold' }}>Settings</span>
+          <span style={{ ...themeStyles?.text, fontFamily: 'var(--font-display)', fontSize: 19, letterSpacing: '0.04em' }}>Settings</span>
           <button onClick={onClose} style={styles.closeBtn} aria-label="Close settings">×</button>
         </div>
 

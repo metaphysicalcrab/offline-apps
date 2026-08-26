@@ -24,9 +24,9 @@ export default function BlackjackResults({
           </div>
           {player.hands.map((hand, hi) => {
             const color = {
-              win: '#27ae60', blackjack: '#f1c40f', push: '#95a5a6',
-              loss: '#e74c3c', bust: '#e74c3c', surrender: '#e67e22',
-            }[hand.result] || '#95a5a6';
+              win: 'var(--win)', blackjack: 'var(--gold)', push: 'var(--neutral)',
+              loss: 'var(--loss)', bust: 'var(--loss)', surrender: 'var(--warn)',
+            }[hand.result] || 'var(--neutral)';
 
             const label = {
               win: 'Win', blackjack: 'Blackjack!', push: 'Push',
@@ -38,10 +38,9 @@ export default function BlackjackResults({
             return (
               <div key={hi} style={styles.handResult}>
                 <span style={{ color, fontWeight: 700, fontSize: 14 }}>{label}</span>
-                <span style={{
-                  color: net > 0 ? '#27ae60' : net < 0 ? '#e74c3c' : '#95a5a6',
-                  fontSize: 13,
-                  fontWeight: 600,
+                <span className="display-num" style={{
+                  color: net > 0 ? 'var(--win)' : net < 0 ? 'var(--loss)' : 'var(--neutral)',
+                  fontSize: 14,
                 }}>
                   {net > 0 ? `+$${net}` : net < 0 ? `-$${Math.abs(net)}` : '$0'}
                 </span>
@@ -55,7 +54,7 @@ export default function BlackjackResults({
       ))}
 
       {isBroke && (
-        <div style={{ ...themeStyles?.text, fontSize: 12, textAlign: 'center', color: '#e74c3c' }}>
+        <div style={{ fontSize: 12, textAlign: 'center', color: 'var(--loss)' }}>
           You're out of chips. Add funds to keep playing.
         </div>
       )}

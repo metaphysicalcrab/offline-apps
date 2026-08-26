@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 export default function TurnTracker({
   players,
   currentPlayer,
+  currentIndex,
   addPlayer,
   removePlayer,
   themeStyles,
@@ -36,7 +37,8 @@ export default function TurnTracker({
           <div key={i} style={{
             ...styles.playerChip,
             ...themeStyles?.button,
-            ...(p === currentPlayer ? themeStyles?.modeButtonActive : {}),
+            // Compare by index, not name — duplicate names must not both light up
+            ...(i === currentIndex % players.length ? themeStyles?.modeButtonActive : {}),
           }}>
             <span style={{ fontSize: 13 }}>{p}</span>
             <button

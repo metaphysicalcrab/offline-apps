@@ -6,16 +6,19 @@ export default function HighLowControls({
   bestStreak,
   onGuess,
   lastOutcome,
+  drawKey,
   themeStyles,
 }) {
   const [flash, setFlash] = useState(null);
 
+  // Keyed on drawKey so two identical outcomes in a row (e.g. wrong, wrong —
+  // where both lastOutcome and streak keep the same values) still re-flash.
   useEffect(() => {
     if (!lastOutcome) return;
     setFlash(lastOutcome);
     const timer = setTimeout(() => setFlash(null), 600);
     return () => clearTimeout(timer);
-  }, [lastOutcome, streak]);
+  }, [lastOutcome, drawKey]);
 
   const btnBase = {
     padding: '10px 24px',
@@ -35,15 +38,15 @@ export default function HighLowControls({
         animation: flash === 'correct' ? 'flashGreen 0.6s' : flash === 'wrong' ? 'flashRed 0.6s' : 'none',
       }}>
         <span style={themeStyles?.textMuted}>Streak</span>
-        <span style={{ ...themeStyles?.textAccent, fontSize: 24, fontWeight: 'bold' }}>{streak}</span>
+        <span style={{ ...themeStyles?.textAccent, fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 26, fontWeight: 700 }}>{streak}</span>
         <span style={{ ...themeStyles?.textMuted, fontSize: 12 }}>Best: {bestStreak}</span>
         {flash === 'wrong' && (
-          <span style={{ color: '#e74c3c', fontSize: 12, fontWeight: 600, animation: 'slideUp 0.2s ease-out' }}>
+          <span style={{ color: 'var(--loss)', fontSize: 12, fontWeight: 600, animation: 'slideUp 0.2s ease-out' }}>
             Streak reset!
           </span>
         )}
         {flash === 'correct' && (
-          <span style={{ color: '#2ecc71', fontSize: 12, fontWeight: 600, animation: 'slideUp 0.2s ease-out' }}>
+          <span style={{ color: 'var(--win)', fontSize: 12, fontWeight: 600, animation: 'slideUp 0.2s ease-out' }}>
             Correct!
           </span>
         )}

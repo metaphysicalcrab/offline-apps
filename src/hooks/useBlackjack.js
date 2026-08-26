@@ -12,7 +12,7 @@ import {
 import { getHiLoValue } from '../game/blackjackStrategy.js';
 import { getNPCBet } from '../game/npcPlayer.js';
 
-function createInitialState(config) {
+function createInitialState({ config, initialChips }) {
   return {
     shoe: createShoe(config.deckCount),
     phase: GAME_PHASE.BETTING,
@@ -20,7 +20,7 @@ function createInitialState(config) {
     players: [{
       name: 'You',
       id: null,
-      chips: config.startingChips,
+      chips: initialChips ?? config.startingChips,
       hands: [{ cards: [], bet: 0, status: HAND_STATUS.PLAYING, isDoubled: false, insuranceBet: 0 }],
       activeHandIndex: 0,
     }],
@@ -129,8 +129,10 @@ function reducer(state, action) {
 
     case 'DECLINE_INSURANCE':
     case 'TAKE_INSURANCE': {
+      // Insurance applies only to the player who took it — NPCs never insure
+      // (basic strategy) and one player's decision must not stake the others.
       const players = state.players.map((p, i) => {
-        if (action.type === 'TAKE_INSURANCE') {
+        if (action.type === 'TAKE_INSURANCE' && i === action.playerIndex && !p.isNPC) {
           const insuranceBet = Math.floor(p.hands[0].bet / 2);
           if (p.chips >= insuranceBet) {
             return {
@@ -296,10 +298,11 @@ function reducer(state, action) {
         insuranceBet: 0,
       };
 
-      // Split aces only get one card each
+      // Split aces only get one card each. A two-card 21 after a split is a
+      // regular 21, never a natural — it stands and pays 1:1 at resolution.
       if (card1.rank === 'A') {
-        hand1.status = isBlackjack(hand1.cards) ? HAND_STATUS.BLACKJACK : HAND_STATUS.STAND;
-        hand2.status = isBlackjack(hand2.cards) ? HAND_STATUS.BLACKJACK : HAND_STATUS.STAND;
+        hand1.status = HAND_STATUS.STAND;
+        hand2.status = HAND_STATUS.STAND;
       } else {
         // Check for 21
         if (calculateHand(hand1.cards).total === 21) hand1.status = HAND_STATUS.STAND;
@@ -338,6 +341,9 @@ function reducer(state, action) {
     }
 
     case 'DEALER_PLAY': {
+      // Only valid from DEALER_TURN — a stale timer (e.g. on a multiplayer
+      // guest that already synced a later phase) must not replay the dealer.
+      if (state.phase !== GAME_PHASE.DEALER_TURN) return state;
       let shoe = [...state.shoe];
       let dealtCards = [...state.dealtCards];
       const dealer = { ...state.dealer, hidden: false, cards: [...state.dealer.cards] };
@@ -360,6 +366,8 @@ function reducer(state, action) {
     }
 
     case 'RESOLVE': {
+      // Only valid from RESOLVING — a duplicate dispatch would pay out twice.
+      if (state.phase !== GAME_PHASE.RESOLVING) return state;
       const dealerTotal = calculateHand(state.dealer.cards).total;
       const dealerBJ = isBlackjack(state.dealer.cards);
 
@@ -454,7 +462,19 @@ function reducer(state, action) {
     }
 
     case 'RESET': {
-      return createInitialState(state.config);
+      // Carry the bankroll forward when provided (leaving the table shouldn't
+      // wipe a player's chips); omit it for a true factory reset.
+      return createInitialState({ config: state.config, initialChips: action.initialChips });
+    }
+
+    case 'APPLY_CONFIG': {
+      // New table rules take a fresh shoe and deal, so only apply between
+      // hands. The human's bankroll carries over; NPCs re-join on next start.
+      if (state.phase !== GAME_PHASE.BETTING && state.phase !== GAME_PHASE.ROUND_OVER) {
+        return state;
+      }
+      const human = state.players.find(p => !p.isNPC);
+      return createInitialState({ config: action.config, initialChips: human?.chips });
     }
 
     case 'SYNC_STATE': {
@@ -547,30 +567,33 @@ function advanceToNextHand(state) {
   return { ...state, phase: GAME_PHASE.DEALER_TURN };
 }
 
-export function useBlackjack() {
+const ROUND_HISTORY_MAX = 200;
+
+// `isPassive` marks a multiplayer guest: its state is a mirror of the host's
+// (via SYNC_STATE), so it must never run the dealer/resolve timers itself.
+export function useBlackjack(isPassive = false) {
   const [savedChips, setSavedChips] = useLocalStorage(STORAGE_KEYS.BLACKJACK_CHIPS, null);
   const [savedStats, setSavedStats] = useLocalStorage(STORAGE_KEYS.BLACKJACK_STATS, {
     handsPlayed: 0, handsWon: 0, blackjacks: 0, pushes: 0,
   });
   const [savedSettings, setSavedSettings] = useLocalStorage(STORAGE_KEYS.BLACKJACK_SETTINGS, BLACKJACK_CONFIG);
   const [lastBet, setLastBet] = useLocalStorage(STORAGE_KEYS.BLACKJACK_LAST_BET, 25);
+  const [roundHistory, setRoundHistory] = useLocalStorage(STORAGE_KEYS.BLACKJACK_ROUND_HISTORY, []);
 
-  const config = savedSettings;
-  const [state, dispatch] = useReducer(reducer, config, createInitialState);
+  // Merge over defaults so settings saved by older versions gain new keys.
+  const config = { ...BLACKJACK_CONFIG, ...savedSettings };
+  // Restore the persisted bankroll for the local human player.
+  const [state, dispatch] = useReducer(
+    reducer,
+    { config, initialChips: savedChips ?? config.startingChips },
+    createInitialState,
+  );
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  // Session buy-in total (in-memory): starting stake plus any recharges.
+  // Session buy-in total (in-memory): restored stake plus any recharges.
   // Net session P&L = current chips − totalBuyIn.
-  const [totalBuyIn, setTotalBuyIn] = useState(config.startingChips);
-
-  // Restore chips on mount
-  useEffect(() => {
-    if (savedChips !== null && state.phase === GAME_PHASE.BETTING) {
-      // We don't dispatch here — chips are managed through the reducer
-      // Instead, the initial state uses config.startingChips
-    }
-  }, []);
+  const [totalBuyIn, setTotalBuyIn] = useState(savedChips ?? config.startingChips);
 
   // Save chips when round ends (find human player, not always index 0)
   useEffect(() => {
@@ -580,21 +603,24 @@ export function useBlackjack() {
     }
   }, [state.phase]);
 
-  // Auto-advance dealer turn
+  // Auto-advance dealer turn (authoritative instances only — guests receive
+  // these transitions via SYNC_STATE from the host)
   useEffect(() => {
+    if (isPassive) return;
     if (state.phase === GAME_PHASE.DEALER_TURN) {
       const timer = setTimeout(() => dispatch({ type: 'DEALER_PLAY' }), 500);
       return () => clearTimeout(timer);
     }
-  }, [state.phase]);
+  }, [state.phase, isPassive]);
 
-  // Auto-resolve after dealer plays
+  // Auto-resolve after dealer plays (authoritative instances only)
   useEffect(() => {
+    if (isPassive) return;
     if (state.phase === GAME_PHASE.RESOLVING) {
       const timer = setTimeout(() => dispatch({ type: 'RESOLVE' }), 300);
       return () => clearTimeout(timer);
     }
-  }, [state.phase]);
+  }, [state.phase, isPassive]);
 
   // Update stats when round ends (only count human player hands)
   useEffect(() => {
@@ -612,6 +638,16 @@ export function useBlackjack() {
         }
         return newStats;
       });
+      // Ring buffer of the human's round results — feeds the stats dashboard.
+      const humanIndex = state.players.findIndex(p => !p.isNPC);
+      const human = humanIndex >= 0 ? state.players[humanIndex] : null;
+      const res = humanIndex >= 0 ? state.results[humanIndex] : null;
+      if (human && res) {
+        const net = res.hands.reduce(
+          (sum, h) => sum + (h.payout || 0) - (h.bet || 0), 0,
+        ) - human.hands.reduce((sum, h) => sum + (h.insuranceBet || 0), 0);
+        setRoundHistory(prev => [...prev, { net, chips: human.chips }].slice(-ROUND_HISTORY_MAX));
+      }
     }
   }, [state.phase]);
 
@@ -626,13 +662,17 @@ export function useBlackjack() {
   const double = useCallback((pi, hi) => dispatch({ type: 'DOUBLE', playerIndex: pi, handIndex: hi }), []);
   const split = useCallback((pi, hi) => dispatch({ type: 'SPLIT', playerIndex: pi, handIndex: hi }), []);
   const surrender = useCallback((pi, hi) => dispatch({ type: 'SURRENDER', playerIndex: pi, handIndex: hi }), []);
-  const takeInsurance = useCallback(() => dispatch({ type: 'TAKE_INSURANCE' }), []);
+  const takeInsurance = useCallback((playerIndex) => dispatch({ type: 'TAKE_INSURANCE', playerIndex }), []);
   const declineInsurance = useCallback(() => dispatch({ type: 'DECLINE_INSURANCE' }), []);
   const newRound = useCallback(() => dispatch({ type: 'NEW_ROUND' }), []);
   const reset = useCallback(() => {
-    dispatch({ type: 'RESET' });
-    setTotalBuyIn(config.startingChips);
-  }, [config.startingChips]);
+    // Leaving the table keeps the bankroll; the session P&L baseline restarts.
+    const human = stateRef.current.players.find(p => !p.isNPC);
+    const chips = human?.chips ?? config.startingChips;
+    dispatch({ type: 'RESET', initialChips: chips });
+    setSavedChips(chips);
+    setTotalBuyIn(chips);
+  }, [config.startingChips, setSavedChips]);
   const recharge = useCallback((playerIndex, amount) => {
     dispatch({ type: 'RECHARGE', playerIndex, amount });
     setTotalBuyIn(prev => prev + amount);
@@ -640,6 +680,11 @@ export function useBlackjack() {
     const human = stateRef.current.players.find(p => !p.isNPC);
     setSavedChips((human?.chips ?? config.startingChips) + amount);
   }, [config.startingChips, setSavedChips]);
+  const updateConfig = useCallback((partial) => {
+    const next = { ...stateRef.current.config, ...partial };
+    setSavedSettings(next);
+    dispatch({ type: 'APPLY_CONFIG', config: next });
+  }, [setSavedSettings]);
   const addPlayer = useCallback((name, id, isNPC) => dispatch({ type: 'ADD_PLAYER', name, id, isNPC }), []);
   const removePlayer = useCallback((idxOrId) => {
     if (typeof idxOrId === 'string') {
@@ -674,6 +719,8 @@ export function useBlackjack() {
     lastBet,
     totalBuyIn,
     stats: savedStats,
+    roundHistory,
+    updateConfig,
     runningCount,
     trueCount,
     decksRemaining,

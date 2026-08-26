@@ -55,13 +55,19 @@ function MiniCard({ card, faceDown, index, isFlipping, totalCards }) {
         ...cardStyles.card,
         ...cardStyles.cardFace,
         marginLeft: index > 0 ? overlap : 0,
-        color: isRed ? '#c0392b' : '#1a1a2e',
+        color: isRed ? 'var(--card-red)' : 'var(--card-black)',
         animation: isFlipping
           ? 'bjCardFlip 0.4s ease-in-out'
           : `bjCardDeal 0.3s ease-out ${index * 0.1}s both`,
       }}
     >
-      <span style={cardStyles.cardRank}>{card.rank}</span>
+      <span style={{
+        ...cardStyles.cardRank,
+        // Georgia numerals for digit ranks — Marcellus's "10" reads as "IO".
+        fontFamily: ['A', 'J', 'Q', 'K'].includes(card.rank)
+          ? 'var(--font-display)'
+          : "Georgia, 'Times New Roman', serif",
+      }}>{card.rank}</span>
       <span style={cardStyles.cardSuit}>{card.suit}</span>
     </div>
   );
@@ -102,12 +108,12 @@ export default function BlackjackHand({ hand, isActive, isDealer, hidden, themeS
   }[hand.result] : null;
 
   const resultColor = hand.result ? {
-    win: '#27ae60',
-    blackjack: '#f1c40f',
-    push: '#95a5a6',
-    loss: '#e74c3c',
-    bust: '#e74c3c',
-    surrender: '#e67e22',
+    win: 'var(--win)',
+    blackjack: 'var(--gold)',
+    push: 'var(--neutral)',
+    loss: 'var(--loss)',
+    bust: 'var(--loss)',
+    surrender: 'var(--warn)',
   }[hand.result] : null;
 
   return (
@@ -155,8 +161,10 @@ export default function BlackjackHand({ hand, isActive, isDealer, hidden, themeS
         {statusLabel && !resultLabel && (
           <span style={{
             ...styles.badge,
-            background: hand.status === HAND_STATUS.BLACKJACK ? 'rgba(241,196,0,0.2)' : 'rgba(231,76,60,0.2)',
-            color: hand.status === HAND_STATUS.BLACKJACK ? '#f1c40f' : '#e74c3c',
+            background: hand.status === HAND_STATUS.BLACKJACK
+              ? 'color-mix(in srgb, var(--gold) 18%, transparent)'
+              : 'color-mix(in srgb, var(--loss) 18%, transparent)',
+            color: hand.status === HAND_STATUS.BLACKJACK ? 'var(--gold)' : 'var(--loss)',
           }}>
             {statusLabel}
           </span>
@@ -164,7 +172,7 @@ export default function BlackjackHand({ hand, isActive, isDealer, hidden, themeS
         {resultLabel && (
           <span style={{
             ...styles.badge,
-            background: `${resultColor}22`,
+            background: `color-mix(in srgb, ${resultColor} 15%, transparent)`,
             color: resultColor,
           }}>
             {resultLabel}
@@ -178,31 +186,32 @@ export default function BlackjackHand({ hand, isActive, isDealer, hidden, themeS
 
 const cardStyles = {
   card: {
-    width: 56,
-    height: 78,
+    width: 'var(--bj-card-w)',
+    height: 'var(--bj-card-h)',
     borderRadius: 8,
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
+    boxShadow: '0 3px 10px rgba(0,0,0,0.25)',
     position: 'relative',
     zIndex: 1,
   },
   cardFace: {
-    background: '#fff',
-    border: '1px solid rgba(0,0,0,0.1)',
+    background: 'linear-gradient(150deg, #fffdf6 0%, var(--card-stock) 70%)',
+    border: '1px solid rgba(60,45,20,0.14)',
   },
   cardBack: {
     background: 'linear-gradient(135deg, #1a472a, #0d2818)',
-    border: '1px solid rgba(255,255,255,0.15)',
+    border: '1px solid rgba(228,203,146,0.3)',
   },
   cardEmpty: {
-    background: 'rgba(255,255,255,0.05)',
-    border: '2px dashed rgba(255,255,255,0.1)',
+    background: 'var(--surface)',
+    border: '2px dashed var(--line-strong)',
   },
   cardRank: {
-    fontSize: 20,
+    fontFamily: 'var(--font-display)',
+    fontSize: 21,
     fontWeight: 700,
     lineHeight: 1,
   },
@@ -225,8 +234,8 @@ const styles = {
     minWidth: 80,
   },
   active: {
-    background: 'rgba(241,196,0,0.08)',
-    boxShadow: '0 0 0 2px rgba(241,196,0,0.3)',
+    background: 'var(--brass-faint)',
+    boxShadow: '0 0 0 2px var(--brass-soft)',
   },
   labelRow: {
     display: 'flex',

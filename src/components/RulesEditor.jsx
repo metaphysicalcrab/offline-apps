@@ -59,7 +59,7 @@ export default function RulesEditor({ customRules, onSave, onReset, onClose, the
         onClick={(e) => e.stopPropagation()}
       >
         <div style={styles.header}>
-          <span style={{ ...themeStyles?.text, fontSize: 18, fontWeight: 'bold' }}>
+          <span style={{ ...themeStyles?.text, fontFamily: 'var(--font-display)', fontSize: 19, letterSpacing: '0.04em' }}>
             Edit Rules
           </span>
           <button onClick={onClose} style={styles.closeBtn} aria-label="Close rules editor">×</button>

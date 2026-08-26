@@ -69,16 +69,28 @@ const BACK_COMPONENTS = {
 
 function CardFace({ card }) {
   const isRed = card.suit === '♥' || card.suit === '♦';
-  const color = isRed ? '#c0392b' : '#1a1a2e';
+  const color = isRed ? 'var(--card-red)' : 'var(--card-black)';
   const isFaceCard = ['J', 'Q', 'K'].includes(card.rank);
+  // Marcellus digits read ambiguously ("10" ≈ "IO"), so numeric ranks use
+  // Georgia's numerals; letter ranks keep the display face.
+  const indexFont = ['A', 'J', 'Q', 'K'].includes(card.rank)
+    ? 'var(--font-display)'
+    : "Georgia, 'Times New Roman', serif";
 
   return (
     <div style={styles.front}>
-      <div style={{ ...styles.cornerTop, color }}>{card.rank}<br />{card.suit}</div>
-      <div style={{ ...styles.center, color, fontSize: isFaceCard ? 56 : 72 }}>
-        {isFaceCard ? card.rank : card.suit}
+      <div style={{ ...styles.cornerTop, color, fontFamily: indexFont }}>{card.rank}<br />{card.suit}</div>
+      <div style={{ ...styles.center, color }}>
+        {isFaceCard ? (
+          <>
+            <span style={styles.faceRank}>{card.rank}</span>
+            <span style={styles.faceSuit}>{card.suit}</span>
+          </>
+        ) : (
+          <span style={styles.pip}>{card.suit}</span>
+        )}
       </div>
-      <div style={{ ...styles.cornerBottom, color }}>{card.rank}<br />{card.suit}</div>
+      <div style={{ ...styles.cornerBottom, color, fontFamily: indexFont }}>{card.rank}<br />{card.suit}</div>
     </div>
   );
 }
@@ -120,7 +132,15 @@ export default function Card({ card, drawKey, themeStyles, cardBackColor, cardBa
 export function CardBackPreview({ color, style }) {
   const BackComp = BACK_COMPONENTS[style] || CardBackClassic;
   return (
-    <div style={{ transform: 'scale(0.35)', transformOrigin: 'top left', width: CARD_WIDTH, height: CARD_HEIGHT }}>
+    <div style={{
+      transform: 'scale(0.35)',
+      transformOrigin: 'top left',
+      width: CARD_WIDTH,
+      height: CARD_HEIGHT,
+      // Pin the preview to phone-size card dimensions regardless of viewport
+      '--card-w': `${CARD_WIDTH}px`,
+      '--card-h': `${CARD_HEIGHT}px`,
+    }}>
       <BackComp color={color || '#1a472a'} />
     </div>
   );
@@ -132,39 +152,30 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'center',
     flex: 1,
-    minHeight: CARD_HEIGHT + 40,
-  },
-  placeholder: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
-    borderRadius: BORDER_RADIUS,
-    border: '3px dashed',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
+    minHeight: 'calc(var(--card-h) + 40px)',
   },
   cardWrapper: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
+    width: 'var(--card-w)',
+    height: 'var(--card-h)',
     position: 'relative',
   },
   front: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
+    width: 'var(--card-w)',
+    height: 'var(--card-h)',
     borderRadius: BORDER_RADIUS,
-    boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
-    background: '#fff',
+    boxShadow: 'var(--card-shadow)',
+    background: 'linear-gradient(150deg, #fffdf6 0%, var(--card-stock) 60%, #f1ecdc 100%)',
+    border: '1px solid rgba(60,45,20,0.12)',
     display: 'flex',
     flexDirection: 'column',
     justifyContent: 'space-between',
-    padding: 12,
+    padding: '12px 14px',
   },
   back: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
+    width: 'var(--card-w)',
+    height: 'var(--card-h)',
     borderRadius: BORDER_RADIUS,
-    boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
+    boxShadow: 'var(--card-shadow)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -190,19 +201,41 @@ const styles = {
     letterSpacing: 8,
   },
   cornerTop: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    lineHeight: 1.1,
+    fontSize: 19,
+    fontWeight: 700,
+    lineHeight: 1.05,
+    textAlign: 'center',
+    alignSelf: 'flex-start',
+    fontFamily: 'var(--font-display)',
   },
   cornerBottom: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    lineHeight: 1.1,
+    fontSize: 19,
+    fontWeight: 700,
+    lineHeight: 1.05,
+    textAlign: 'center',
     alignSelf: 'flex-end',
     transform: 'rotate(180deg)',
+    fontFamily: 'var(--font-display)',
   },
   center: {
     alignSelf: 'center',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
     fontWeight: 'bold',
+  },
+  pip: {
+    fontSize: 76,
+    lineHeight: 1,
+    textShadow: '0 2px 3px rgba(0,0,0,0.08)',
+  },
+  faceRank: {
+    fontFamily: 'var(--font-display)',
+    fontSize: 58,
+    lineHeight: 1,
+  },
+  faceSuit: {
+    fontSize: 26,
+    lineHeight: 1.2,
   },
 };

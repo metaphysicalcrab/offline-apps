@@ -12,18 +12,18 @@ export function useTurnTracker() {
     setPlayers((prev) => [...prev, trimmed]);
   }, [setPlayers]);
 
+  // Two separate setter calls — nesting setCurrentIndex inside the setPlayers
+  // updater made the index decrement twice under StrictMode's double-invoke.
   const removePlayer = useCallback((index) => {
-    setPlayers((prev) => {
-      const next = prev.filter((_, i) => i !== index);
-      setCurrentIndex((ci) => {
-        if (next.length === 0) return 0;
-        if (ci >= next.length) return 0;
-        if (index < ci) return ci - 1;
-        return ci;
-      });
-      return next;
+    const next = players.filter((_, i) => i !== index);
+    setPlayers(next);
+    setCurrentIndex((ci) => {
+      if (next.length === 0) return 0;
+      if (index < ci) return ci - 1;
+      if (ci >= next.length) return 0;
+      return ci;
     });
-  }, [setPlayers, setCurrentIndex]);
+  }, [players, setPlayers, setCurrentIndex]);
 
   const nextTurn = useCallback(() => {
     if (players.length === 0) return;

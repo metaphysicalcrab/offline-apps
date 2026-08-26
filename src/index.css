@@ -1,3 +1,116 @@
+/* ============================================================
+   Draw — "The Card Room"
+   Felt under lamplight, brass, ivory card stock.
+   Tokens live here; components read them inline via var(...).
+   ============================================================ */
+
+@font-face {
+  font-family: 'Marcellus';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/marcellus-latin.woff2') format('woff2');
+}
+
+:root {
+  /* Felt & light */
+  --felt-edge: #081711;
+  --felt: #0e2c1d;
+  --felt-light: #17482f;
+  --app-bg: radial-gradient(120% 90% at 50% -5%, var(--felt-light) 0%, var(--felt) 48%, var(--felt-edge) 100%);
+
+  /* Ink */
+  --ink: #ede5d0;
+  --ink-muted: rgba(237, 229, 208, 0.58);
+  --ink-faint: rgba(237, 229, 208, 0.3);
+
+  /* Brass & accents */
+  --brass: #c4a265;
+  --brass-bright: #e4cb92;
+  --brass-soft: rgba(196, 162, 101, 0.38);
+  --brass-faint: rgba(196, 162, 101, 0.16);
+  --pine: #177a47;
+  --pine-deep: #115c36;
+  --oxblood: #a93b36;
+
+  /* Semantic */
+  --win: #4caf79;
+  --loss: #e0655a;
+  --gold: #e9c463;
+  --neutral: #97a39b;
+  --warn: #e5a03c;
+
+  /* Surfaces & lines */
+  --surface: rgba(255, 255, 255, 0.055);
+  --surface-strong: rgba(255, 255, 255, 0.1);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.17);
+  --overlay: rgba(4, 10, 7, 0.66);
+  --modal-bg: #0c241a;
+  --history-bg: rgba(0, 0, 0, 0.22);
+  --scrollbar-thumb: rgba(237, 229, 208, 0.22);
+
+  /* Cards */
+  --card-stock: #fbf8f0;
+  --card-red: #a93b36;
+  --card-black: #232331;
+  --card-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --card-w: 200px;
+  --card-h: 300px;
+  --bj-card-w: 56px;
+  --bj-card-h: 78px;
+
+  /* Type */
+  --font-display: 'Marcellus', 'Palatino Linotype', Palatino, Georgia, serif;
+
+  /* Buttons */
+  --btn-primary-bg: linear-gradient(160deg, #1c8a52 0%, var(--pine) 45%, var(--pine-deep) 100%);
+  --danger-bg: rgba(169, 59, 54, 0.22);
+  --danger-line: rgba(169, 59, 54, 0.4);
+  --danger-text: #e0837c;
+}
+
+:root[data-theme='light'] {
+  --felt-edge: #e6ddc6;
+  --felt: #f0e9d8;
+  --felt-light: #faf5e8;
+  --app-bg: radial-gradient(120% 90% at 50% -5%, var(--felt-light) 0%, var(--felt) 55%, var(--felt-edge) 100%);
+
+  --ink: #372c1e;
+  --ink-muted: rgba(55, 44, 30, 0.6);
+  --ink-faint: rgba(55, 44, 30, 0.32);
+
+  --brass: #8f7440;
+  --brass-bright: #6e5426;
+  --brass-soft: rgba(143, 116, 64, 0.45);
+  --brass-faint: rgba(143, 116, 64, 0.14);
+  --pine: #1e5c40;
+  --pine-deep: #154730;
+  --oxblood: #a93b36;
+
+  --win: #1e7a47;
+  --loss: #b5443a;
+  --gold: #8f6e20;
+  --neutral: #75705f;
+  --warn: #9c6410;
+
+  --surface: rgba(55, 44, 30, 0.05);
+  --surface-strong: rgba(55, 44, 30, 0.1);
+  --line: rgba(55, 44, 30, 0.12);
+  --line-strong: rgba(55, 44, 30, 0.2);
+  --overlay: rgba(40, 32, 18, 0.35);
+  --modal-bg: #f7f2e4;
+  --history-bg: rgba(55, 44, 30, 0.05);
+  --scrollbar-thumb: rgba(55, 44, 30, 0.25);
+
+  --card-shadow: 0 10px 26px rgba(60, 45, 20, 0.18), 0 2px 6px rgba(60, 45, 20, 0.12);
+
+  --btn-primary-bg: linear-gradient(160deg, #26744f 0%, var(--pine) 50%, var(--pine-deep) 100%);
+  --danger-bg: rgba(169, 59, 54, 0.1);
+  --danger-line: rgba(169, 59, 54, 0.3);
+  --danger-text: #a93b36;
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -8,11 +121,19 @@ html, body {
   height: 100%;
   height: 100dvh;
   overflow: hidden;
+  background: var(--felt-edge);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Text entry must stay selectable/editable — a global user-select:none
+   breaks caret placement in inputs on iOS Safari. */
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 #root {
@@ -21,25 +142,269 @@ html, body {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   font-family: inherit;
-  -webkit-font-smoothing: antialiased;
-  -webkit-tap-highlight-color: transparent;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 #root > div {
   transition: background 0.4s ease, color 0.3s ease;
 }
 
+/* --- App shell ------------------------------------------------ */
+
+.app-header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-family: var(--font-display);
+  font-size: 21px;
+  letter-spacing: 0.32em;
+  color: var(--ink);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  user-select: none;
+}
+
+.brand .brand-suit {
+  color: var(--brass);
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+.header-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: none;
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s;
+}
+
+.icon-btn:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+/* Game switcher — the current game's name in the header opens the picker. */
+.game-switch {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.game-switch:hover {
+  background: var(--surface-strong);
+}
+
+.game-switch .switch-glyph {
+  color: var(--brass);
+  font-size: 15px;
+}
+
+.game-switch .switch-caret {
+  color: var(--ink-muted);
+  font-size: 10px;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 380px) {
+  .picker-grid { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 860px) {
+  .app-header {
+    grid-template-columns: auto 1fr auto;
+    padding: 12px 24px 10px;
+  }
+  .brand { grid-column: 1; grid-row: 1; }
+  .header-actions { grid-column: 3; grid-row: 1; justify-self: end; }
+  .game-switch {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    min-width: 240px;
+  }
+}
+
+/* Placeholder panel for games not yet wired up. */
+.coming-soon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+/* --- Play area (non-blackjack modes) -------------------------- */
+
+.play-area {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+@media (min-width: 900px) {
+  .play-area {
+    position: relative;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 22px 28px 14px;
+  }
+  /* The brass pinstripe — the printed line of a real table layout. */
+  .play-area::before {
+    content: '';
+    position: absolute;
+    inset: 14px 12px;
+    border: 1px solid var(--brass-soft);
+    border-radius: 24px;
+    pointer-events: none;
+  }
+}
+
+/* --- Blackjack table ------------------------------------------ */
+
+.bj-shell { width: 100%; }
+
+.bj-top, .bj-bottom {
+  width: 100%;
+}
+
+@media (min-width: 900px) {
+  .bj-top, .bj-bottom {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .bj-middle {
+    max-width: 860px;
+    width: calc(100% - 48px);
+    margin: 6px auto;
+    border: 1px solid var(--brass-soft);
+    border-radius: 20px;
+    padding: 12px 16px;
+  }
+  :root { --bj-card-w: 66px; --bj-card-h: 92px; --card-w: 230px; --card-h: 345px; }
+}
+
+/* Layout for the player hands lives here (not inline) so it can respond:
+   a single column on phones, a row of table seats on wide screens. */
+.bj-players {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.bj-player { width: 100%; }
+
+@media (min-width: 900px) {
+  .bj-players {
+    flex-flow: row wrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 0;
+  }
+  .bj-player {
+    width: auto;
+    min-width: 230px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 10px 18px 12px;
+  }
+  .bj-middle {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  .bj-middle::-webkit-scrollbar { width: 6px; }
+  .bj-middle::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 3px;
+  }
+  .bj-middle::-webkit-scrollbar-track { background: transparent; }
+}
+
+/* --- Numerals & display type ---------------------------------- */
+
+.display-num {
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.02em;
+}
+
+/* --- Buttons & focus ------------------------------------------ */
+
+button { font-family: inherit; }
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled):not(.icon-btn):not(.mode-tab):hover {
+    filter: brightness(1.07);
+  }
+}
+
+input:focus {
+  box-shadow: 0 0 0 2px var(--brass-soft);
+}
+
+/* --- Keyframes ------------------------------------------------ */
+
 @keyframes flipIn {
   0% { transform: rotateY(180deg) scale(0.8); }
   60% { transform: rotateY(0deg) scale(1.05); }
   100% { transform: rotateY(0deg) scale(1); }
-}
-
-@keyframes tossOut {
-  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
-  100% { transform: translate(120px, -200px) rotate(25deg); opacity: 0; }
 }
 
 @keyframes fadeIn {
@@ -53,58 +418,46 @@ html, body {
 }
 
 @keyframes flashGreen {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0); }
-  50% { box-shadow: 0 0 30px 10px rgba(46, 204, 113, 0.5); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(76, 175, 121, 0); }
+  50% { box-shadow: 0 0 30px 10px rgba(76, 175, 121, 0.45); }
 }
 
 @keyframes flashRed {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0); }
-  50% { box-shadow: 0 0 30px 10px rgba(231, 76, 60, 0.5); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 101, 90, 0); }
+  50% { box-shadow: 0 0 30px 10px rgba(224, 101, 90, 0.45); }
 }
 
-button:active:not(:disabled) {
-  transform: scale(0.96);
+/* --- Scrollbars ----------------------------------------------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-button:disabled {
-  cursor: default;
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-input:focus {
-  box-shadow: 0 0 0 2px rgba(20, 143, 75, 0.4);
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .history-scroll::-webkit-scrollbar {
   height: 4px;
 }
 
-.history-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 2px;
-}
+/* --- Reduced motion ------------------------------------------- */
 
-@media screen and (orientation: landscape) and (max-height: 500px) {
-  #root > div {
-    transform: rotate(-90deg);
-    transform-origin: top left;
-    width: 100vh;
-    height: 100vw;
-    position: absolute;
-    top: 100%;
-    left: 0;
-    overflow-y: auto;
-  }
-}
-
-@media screen and (display-mode: standalone) and (orientation: landscape) {
-  #root > div {
-    transform: rotate(-90deg);
-    transform-origin: top left;
-    width: 100vh;
-    height: 100vw;
-    position: absolute;
-    top: 100%;
-    left: 0;
-    overflow-y: auto;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
