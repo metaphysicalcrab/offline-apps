@@ -11,7 +11,9 @@ related: [../proposals/2026-08-25-multiplayer-hardening.md, ../features/multipla
 
 Second, smaller: signaling still depends on the free public PeerJS broker (`0.peerjs.com`), which its maintainers describe as best-effort and ask busy apps not to rely on.
 
-**Why it's open:** Neither can be checked from the automated suite or from the cloud sandbox this work was done in — the sandbox only carries plain HTTPS to allow-listed hosts, and the broker needs a WebSocket while TURN needs its own UDP/TCP protocol. It was found by reading Metered's current docs, not by a failed connection.
+**Why it's open:** The TURN half cannot be checked by the automated suite: every browser it drives is on one machine, so the game link is loopback and never asks for a relay. It was found by reading Metered's current docs, not by a failed connection.
+
+**Partly answered (2026-12-23):** the broker half. The two-tab walkthrough was run against the live site with the real broker (`E2E_SIGNALING=real`, see the runbook): rooms are created, found by code and rejoined after drops, 60/60 checks on two runs. That shows it works today, not that a best-effort free service will stay up.
 
 **How to answer it:**
 1. Two phones, both on cellular data (Wi-Fi off), different carriers if possible. Host on one, join on the other. If that connects and plays, a relay is working (direct connections between two carrier NATs almost never succeed).

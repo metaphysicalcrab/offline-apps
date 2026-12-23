@@ -23,11 +23,18 @@ mkdirSync(OUT, { recursive: true });
 
 const PEER_HTTP = /^https:\/\/0\.peerjs\.com/;
 const PEER_WS = /^wss:\/\/0\.peerjs\.com/;
+// E2E_SIGNALING=real: the tabs use the app's own signaling server (the public
+// PeerJS cloud) instead of the local stand-in. Nothing is rerouted and the
+// service worker stays on; Playwright only sits on the socket so that the
+// "connection drops" steps can still cut it.
+const REAL_SIGNALING = process.env.E2E_SIGNALING === 'real';
+const signalingUrls = [];
 
 // Local PeerServer + preview of dist/ (its headless browser goes unused). With
 // E2E_APP_URL set, the app is loaded from that site instead of the local build.
 const stack = await startStack();
 console.log(`app under test: ${stack.appUrl}`);
+console.log(`signaling: ${process.env.E2E_SIGNALING === 'real' ? 'the app\'s own server (public PeerJS cloud)' : 'local PeerServer'}`);
 const upstream = `127.0.0.1:${stack.peerPort}`;
 
 // A real, headed Chrome started the ordinary way, with its own profile. Playwright
@@ -53,10 +60,13 @@ for (let i = 0; ; i++) {
 }
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${DEBUG_PORT}`, { noDefaults: true });
 const context = browser.contexts()[0];
-await context.addInitScript(() => {
+await context.addInitScript((keepServiceWorker) => {
   // Test scaffolding only: the signaling bridge below cannot see requests that
   // go through a service worker, so the PWA's worker is not registered here.
-  try { delete Navigator.prototype.serviceWorker; } catch { /* leave it */ }
+  // (With real signaling there is no bridge, and the worker is left alone.)
+  if (!keepServiceWorker) {
+    try { delete Navigator.prototype.serviceWorker; } catch { /* leave it */ }
+  }
   if (window.__pcs) return;
   window.__pcs = [];
   const Native = window.RTCPeerConnection;
@@ -67,7 +77,7 @@ await context.addInitScript(() => {
   };
   window.RTCPeerConnection.prototype = Native.prototype;
   Object.assign(window.RTCPeerConnection, Native);
-});
+}, REAL_SIGNALING);
 const spare = context.pages(); // the about:blank tab Chrome opened with
 
 async function openTab(name) {
@@ -75,6 +85,7 @@ async function openTab(name) {
   const link = { blocked: false, sockets: new Set() };
   await page.route(PEER_HTTP, async (route) => {
     if (link.blocked) return route.abort('internetdisconnected');
+    if (REAL_SIGNALING) return route.continue();
     const url = new URL(route.request().url());
     try {
       const res = await fetch(`http://${upstream}${url.pathname}${url.search}`);
@@ -88,6 +99,16 @@ async function openTab(name) {
   await page.routeWebSocket(PEER_WS, (ws) => {
     if (link.blocked) { ws.close({ code: 1006 }); return; }
     const url = new URL(ws.url());
+    if (REAL_SIGNALING) {
+      // The browser itself connects to the real server; frames pass both ways
+      // untouched. Kept in `link.sockets` only so cutOff() can close it.
+      const real = ws.connectToServer();
+      signalingUrls.push(`${name}: ${url.origin}${url.pathname}?id=${url.searchParams.get('id')}`);
+      const pair = { ws, up: real };
+      link.sockets.add(pair);
+      ws.onClose(() => { link.sockets.delete(pair); });
+      return;
+    }
     const up = new WebSocket(`ws://${upstream}${url.pathname}${url.search}`);
     const pending = [];
     const pair = { ws, up };
@@ -503,12 +524,16 @@ check('no uncaught errors or console errors on tab 1', host.problems.length === 
 check('no uncaught errors or console errors on tab 2', guest.problems.length === 0, guest.problems.slice(0, 4).join(' || '));
 steps.push({ id: 'end', title: 'Console', note: '', shots: [], checks: pendingChecks });
 
-writeFileSync(`${OUT}/walkthrough.json`, JSON.stringify({ appUrl: process.env.E2E_APP_URL ? stack.appUrl : null, background, foreground, hostHidden, windowFile, bjCode, heCode, failures, steps }, null, 2));
+writeFileSync(`${OUT}/walkthrough.json`, JSON.stringify({ appUrl: process.env.E2E_APP_URL ? stack.appUrl : null, signaling: REAL_SIGNALING ? 'real' : 'local', signalingUrls, background, foreground, hostHidden, windowFile, bjCode, heCode, failures, steps }, null, 2));
 const total = steps.reduce((n, s) => n + s.checks.length, 0);
 console.log(`\n${total - failures}/${total} checks passed across ${steps.length - 1} steps`);
 console.log(`storyboard: ${writeStoryboard(OUT)}`);
 await browser.close().catch(() => {});
+const chromeGone = new Promise((done) => chrome.once('exit', done));
 chrome.kill();
+await Promise.race([chromeGone, sleep(5000)]);
 await stack.stop();
-rmSync(profileDir, { recursive: true, force: true });
+// Chrome may still be flushing its profile as it exits (more so with the service
+// worker on). A leftover temp profile is not a failed walkthrough.
+try { rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* left in tmp */ }
 process.exit(failures ? 1 : 0);
