@@ -70,6 +70,7 @@ Use the helpers in `e2e/multiplayer.e2e.mjs` (`gather`, `startBlackjack`, `playO
 - **One scenario, once:** re-run just that ID. A join that fails with link states in the message is worth reading before retrying — it says whether ICE or signaling stalled.
 - **Everything times out at "ROOM CODE":** the build is missing or stale (`npm run build`), or Chromium isn't installed.
 - **`EAFNOSUPPORT` / ICE never connects in a container:** see the testing learning linked above.
+- **Against a deployment, "Create Room" never appears:** look at the page text in the failure. "Vercel Security Checkpoint — Failed to verify your browser" means the host's bot protection is challenging the automated browser, which happened here after a day of repeated runs against production (the full suite alone opens about ninety browser sessions). The site is not down — a plain `curl` still gets the page. Do not try to get past the checkpoint; stop, and compare the served bundle with a local build instead, or use a preview deployment. Run the full suite against production sparingly.
 
 ## Limits
 
