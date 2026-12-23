@@ -20,6 +20,7 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 1. **Everything:** `npm run test:e2e` — builds, then runs all scenarios (~6 minutes; several wait out real timeouts, the longest being the 45s Hold'em turn limit). Exit code 0 means every scenario passed.
 2. **A subset** (uses the existing `dist/`, so `npm run build` first if the source changed): `node e2e/multiplayer.e2e.mjs BJ2 BJ7 HE2`
 3. Read the summary at the end: one `PASS`/`FAIL` line per scenario, failed checks listed underneath, with the page text (and WebRTC link states for join failures) captured at the moment of failure.
+4. **Against a deployment** (after a merge, to check what the site is actually serving): `E2E_APP_URL=https://offline-apps.vercel.app node e2e/multiplayer.e2e.mjs`. The pages and scripts are then loaded from that site (through `HTTPS_PROXY` if one is set); the first line of output names the app under test. Signaling is still the local PeerServer — see Limits.
 
 ## What the scenarios cover
 
@@ -56,6 +57,7 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 
 - It opens a browser window, so it needs a display. On a server: `xvfb-run -a --server-args="-screen 0 2600x1900x24" npm run walkthrough`.
 - `node e2e/walkthrough.mjs [out-dir]` reuses the existing `dist/`.
+- `E2E_APP_URL=https://offline-apps.vercel.app node e2e/walkthrough.mjs [out-dir]` walks through a deployed site instead; the storyboard says so at the top and the window screenshot shows the address. Signaling is still local (see Limits).
 - The window screenshot at the top of the storyboard needs ImageMagick's `import`; without it that one picture is skipped.
 
 ## Adding a scenario
@@ -70,4 +72,4 @@ Use the helpers in `e2e/multiplayer.e2e.mjs` (`gather`, `startBlackjack`, `playO
 
 ## Limits
 
-Chromium only, loopback only. The scenario suite keeps every tab awake ([why](../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md)); BJ23 *tells* a page it is hidden and jumps its clock, which exercises the app's own handling but not the browser's throttling, and only the walkthrough backgrounds a tab for real. Neither proves the public PeerJS broker or the TURN relay are up, and neither covers Safari. After changes to the connection code, also do one real two-phone game (one on Wi-Fi, one on cellular).
+Chromium only, loopback only. The scenario suite keeps every tab awake ([why](../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md)); BJ23 *tells* a page it is hidden and jumps its clock, which exercises the app's own handling but not the browser's throttling, and only the walkthrough backgrounds a tab for real. Neither proves the public PeerJS broker or the TURN relay are up, and neither covers Safari. That holds for a run against a deployment too: `E2E_APP_URL` changes where the app's files come from, not where the players' connections go — every device is still a Chromium on this machine, signaling through the local PeerServer over loopback. After changes to the connection code, also do one real two-phone game (one on Wi-Fi, one on cellular).
