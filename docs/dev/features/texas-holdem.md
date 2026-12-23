@@ -26,5 +26,5 @@ Seating only changes between hands (`seatPlayer` / `unseatPlayer` / `addChips` i
 ## Extension points / gotchas
 
 - Multiplayer broadcasts include every player's hole cards (same trade-off as blackjack's shoe, DEC-004) — fine for casual play, not for money games.
-- A player whose connection is *away* is checked/folded after 5s on their turn. A connected player who simply doesn't act still has no clock.
+- Every human at a shared table plays on a clock the whole table can see: 45s if they are here, 5s if their connection is *away*. When it runs out the seat checks if it can and folds if it can't. A player who lets the full clock run out is marked idle — shown as away, on the 5s clock — until they act, top up, or tap "I'm back". Solo play has no clock.
 - Blinds are fixed 5/10; escalation (tournament mode) would live in `nextHand`.

@@ -168,6 +168,7 @@ export default function BlackjackLobby({
                 {multiplayer.isHost && !p.isHost && (
                   <button
                     onClick={() => multiplayer.kickPlayer(p.id)}
+                    className="tap-target"
                     style={styles.kickBtn}
                     aria-label={`Remove ${p.name}`}
                   >
@@ -297,7 +298,8 @@ export default function BlackjackLobby({
                 <span style={{ fontSize: 10, opacity: 0.6 }}>(NPC)</span>
                 <button
                   onClick={() => removeNPC(i)}
-                  style={styles.kickBtn}
+                  className="tap-target"
+                    style={styles.kickBtn}
                   aria-label={`Remove ${name}`}
                 >
                   ×
@@ -475,6 +477,7 @@ const styles = {
   },
   input: {
     width: '100%',
+    minHeight: 44,
     boxSizing: 'border-box',
   },
   btn: {

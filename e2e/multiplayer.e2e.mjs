@@ -723,6 +723,124 @@ await scenario('BJ20', 'Blackjack: a guest who can\'t reach the host isn\'t show
   await closeAll(table.all);
 });
 
+await scenario('BJ21', 'Blackjack: the host can deal without a player who is here but not betting', async () => {
+  const table = await gather('blackjack', 'Hank', ['Gina', 'Gus']);
+  const [gina, gus] = table.guests;
+  await startBlackjack(table);
+  const waiting = table.host.button('Waiting for bets...');
+  check(await waiting.count() === 1 && await waiting.isDisabled(), 'nothing to deal until the host has bet', await table.host.text());
+  await table.host.button('Bet $25').click();
+  check(await table.host.sees(/Deal without 2 players/), 'host is in, two to go: "Deal without 2 players"', await table.host.text());
+  await gina.button('Bet $100').click();
+  check(await table.host.sees(/Deal without Gus/), 'one to go: the button names him — "Deal without Gus"', await table.host.text());
+
+  await table.host.button('Deal without Gus').click();
+  check(await gus.sees(/dealt in on the next hand/, 10000), 'Gus is told he is sitting this hand out', await gus.text());
+  check(!(await gus.text()).includes('Net:'), 'and while he has no stack in play he is not shown a net result', await gus.text());
+  const hand = await playOutBlackjackHand({ ...table, all: [table.host, gina] });
+  check(hand.finished, 'Hank and Gina play the hand to a result', await table.host.text());
+  const names = ['Hank', 'Gina', 'Gus'];
+  check(Object.keys(balancesIn(await table.host.text(), names)).join() === 'Hank,Gina', 'the results list the two who played', await table.host.text());
+
+  await table.host.button(/Next Hand|New Shoe & Deal/).click();
+  check(await gus.sees(/PLACE YOUR BET/, 10000), 'at the next betting round Gus is back at the table', await gus.text());
+  check(await table.host.sees(/Gus \| \$1000/), 'with the stack he had', await table.host.text());
+  for (const device of table.all) await device.button('Bet $25').click();
+  const deal = table.host.button(/^(Deal|New Shoe & Deal)$/);
+  check(await deal.waitFor({ timeout: 10000 }).then(() => true, () => false), 'with everyone in, it is a plain "Deal" again', await table.host.text());
+  await deal.click();
+  const second = await playOutBlackjackHand(table);
+  check(second.finished, 'and all three play the next hand');
+  check(Object.keys(balancesIn(await table.host.text(), names)).length === 3, 'the results list all three', await table.host.text());
+  noProblems(table.all);
+  await closeAll(table.all);
+});
+
+await scenario('BJ22', 'Blackjack: guests see the turn clock, and a table they can\'t reach looks out of reach', async () => {
+  const table = await gather('blackjack', 'Hank', ['Gina']);
+  const [gina] = table.guests;
+  table.host.page.on('dialog', (dialog) => dialog.accept().catch(() => {}));
+  await startBlackjack(table);
+
+  // Offline at betting: the chips are still on screen, but dimmed and dead.
+  // She happens to be typing a bet when it happens.
+  await gina.button(/Type a custom amount/).click();
+  check(await gina.page.getByRole('dialog').count() === 1, 'she opens the bet dialog');
+  await gina.goOffline();
+  check(await gina.sees(/Reconnecting…/, 15000), 'offline at betting: the guest is told she is reconnecting', await gina.text());
+  check(await gina.page.getByRole('dialog').count() === 0, 'the dialog she had open is closed, not left stranded');
+  check(await gina.page.locator('.bj-bottom [inert]').count() === 1, 'her betting controls are taken out of reach', await gina.page.locator('.bj-bottom').innerHTML().then((h) => h.slice(0, 200)));
+  await gina.button('Bet $25').click({ force: true, timeout: 2000 }).catch(() => {});
+  const ownBet = async () => (await gina.page.locator('.bj-bottom .display-num').first().innerText()).trim();
+  check(await ownBet() === '$0', 'tapping a chip while offline does not pretend to bet', await ownBet());
+  await gina.comeOnline();
+  check(await gina.sees(/Room: BJ-/, 30000), 'she reconnects', await gina.text());
+  check(await gina.page.locator('.bj-bottom [inert]').count() === 0, 'and her controls are live again');
+
+  // Her turn: she sees the same clock the host is running, down to the moment
+  // the host stands for her.
+  check(await dealUntilGuestTurn(table, gina), 'it is the guest\'s turn', await gina.text());
+  const clockOn = async (device) => Number((await device.text()).match(/\| (\d+)s( \||$)/)?.[1] ?? NaN);
+  const first = await clockOn(gina);
+  check(first >= 20 && first <= 30, `she sees a turn clock (${first}s)`, await gina.text());
+  const hostFirst = await clockOn(table.host);
+  check(Math.abs(hostFirst - first) <= 2, `in step with the host's (${hostFirst}s)`, await table.host.text());
+  let lowest = first;
+  const deadline = Date.now() + 40000;
+  while (Date.now() < deadline && await gina.button('Stand').count()) {
+    const now = await clockOn(gina);
+    if (Number.isFinite(now)) lowest = Math.min(lowest, now);
+    await sleep(300);
+  }
+  check(await gina.button('Stand').count() === 0, 'left alone, her hand is stood for her', await gina.text());
+  check(lowest <= 2, `no sooner than her own clock ran out (it had reached ${lowest}s)`);
+
+  // The table closes at the results: nothing left on screen suggests otherwise.
+  const next = table.host.button(/Next Hand|New Shoe & Deal/);
+  check(await next.waitFor({ timeout: 20000 }).then(() => true, () => false), 'the hand reaches a result', await table.host.text());
+  check(await gina.sees(/Waiting for host/, 5000), 'the guest waits for the host to deal', await gina.text());
+  await table.host.button('Back to lobby').click();
+  check(await gina.sees(/The host closed the table/, 8000), 'the host closes the table', await gina.text());
+  check(!(await gina.text()).includes('Waiting for host'), 'she is no longer told to wait for the host', await gina.text());
+  check(await gina.page.locator('.bj-bottom [inert]').count() === 1, 'and what is left of the table is out of reach');
+  await gina.button('Return to Lobby').click();
+  check(await gina.sees(/Create Room/, 5000), 'she can go back to the lobby', await gina.text());
+  noProblems(table.all);
+  await closeAll(table.all);
+});
+
+await scenario('BJ23', 'Blackjack: a host tab back from the background reopens its server link once, and friends can join', async () => {
+  const host = await newDevice(stack, 'Hank');
+  const code = await hostRoom(host, 'Hank');
+  check(host.signalingConnections() === 1, 'the host starts with one connection to the server', `${host.signalingConnections()}`);
+
+  // Behind another tab: timers are held back, so each late tick finds a long
+  // gap. That must not make the host drop a link that is working fine.
+  await host.setHidden(true);
+  await host.nap(20000);
+  await sleep(3000);
+  await host.nap(20000);
+  await sleep(3000);
+  check(host.signalingConnections() === 1, 'hidden, with its timers held back: the connection is left alone', `${host.signalingConnections()}`);
+  const early = await newDevice(stack, 'Gina');
+  await joinRoom(early, 'Gina', code);
+  check(await early.sees(/Joined Room/, 20000), 'a friend can join while the host tab is still hidden', await early.text());
+
+  // Back in front. The visibility change and the next (late) tick both see a
+  // tab that has just woken up; between them the link is reopened once.
+  await host.nap(20000);
+  await host.setHidden(false);
+  await sleep(5000);
+  const reopened = host.signalingConnections() - 1;
+  check(reopened === 1, `back in front: the connection is refreshed once (${reopened} time${reopened === 1 ? '' : 's'})`);
+  const late = await newDevice(stack, 'Gus');
+  await joinRoom(late, 'Gus', code);
+  check(await late.sees(/Joined Room/, 20000), 'and another friend can join straight after', await late.text());
+  check(await host.sees(/Players \(3\/6\)/), 'the host sees all three');
+  noProblems(host, early, late);
+  await closeAll(host, early, late);
+});
+
 // ---- Hold'em ---------------------------------------------------------------
 
 async function startHoldem(table) {
@@ -906,6 +1024,92 @@ await scenario('HE5', 'Hold\'em: a guest who can\'t reach the host isn\'t shown 
   await table.host.button('Back to lobby').click();
   check(await gina.sees(/The host closed the table/, 8000), 'the host closes the table on her turn', await gina.text());
   check(await gina.button('Fold').count() === 0 && await gina.button(/^Call \$/).count() === 0, 'her action buttons are gone', await gina.text());
+  noProblems(table.all);
+  await closeAll(table.all);
+});
+
+// Everyone else checks or calls (and the host deals) until the action is on
+// `target`.
+async function untilHoldemTurn(table, target, timeout = 45000) {
+  const others = table.all.filter((device) => device !== target);
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await target.button('Fold').count()) return true;
+    const deal = table.host.button(/^(Next Hand|Deal)$/);
+    if (await deal.count() && await deal.isEnabled()) await deal.click().catch(() => {});
+    else {
+      for (const device of others) {
+        if (!await device.button('Fold').count()) continue;
+        const choice = await device.button('Check').count() ? device.button('Check') : device.button(/^Call \$/);
+        await choice.click().catch(() => {});
+        break;
+      }
+    }
+    await sleep(250);
+  }
+  return false;
+}
+
+await scenario('HE6', 'Hold\'em: a player who is here but not acting is timed out, and stops holding up the table', async () => {
+  const table = await gather('holdem', 'Hank', ['Gina', 'Gus']);
+  const [gina, gus] = table.guests;
+  const active = { ...table, all: [table.host, gina] };
+  await startHoldem(table);
+  check(await untilHoldemTurn(table, gus), 'the action is on Gus', await gus.text());
+  const startedAt = Date.now();
+  const clockOn = async (device) => Number((await device.text()).match(/Blinds \$5\/\$10 \| (\d+)s/)?.[1] ?? NaN);
+  const gusClock = await clockOn(gus);
+  check(gusClock >= 35 && gusClock <= 45, `Gus sees a clock on his turn (${gusClock}s)`, await gus.text());
+  const ginaClock = await clockOn(gina);
+  check(Math.abs(ginaClock - gusClock) <= 2, `and so does the rest of the table (${ginaClock}s)`, await gina.text());
+
+  // Gus opens the raise dialog, and then does nothing.
+  await gus.button(/Type a custom (bet|raise)/).click();
+  check(await gus.page.getByRole('dialog').count() === 1, 'he opens the raise dialog and leaves it');
+  check(await gus.sees(/You ran out of time/, 60000), 'when it runs out he is told so', await gus.text());
+  check(await gus.page.getByRole('dialog').count() === 0, 'the dialog went with the turn');
+  const waited = (Date.now() - startedAt) / 1000;
+  check(waited >= 35 && waited <= 55, `after the limit, not before (${waited.toFixed(0)}s)`);
+  check(await gus.button('Fold').count() === 0, 'his seat has acted for him');
+  check(await table.host.sees(/Gus\W*AWAY/i, 5000) || await table.host.sees(/Gus\W*Folded/i, 1000),
+    'the others see his seat as away (or folded)', await table.host.text());
+
+  // From here his seat plays on the short clock: a whole hand with him still
+  // idle takes less than one full turn limit.
+  const first = await playOutHoldemHand(active);
+  check(first.finished, 'the hand finishes without him', await table.host.text());
+  await table.host.button('Next Hand').click();
+  await table.host.sees(/Pre-flop/);
+  const secondStart = Date.now();
+  const second = await playOutHoldemHand(active);
+  const secondTook = (Date.now() - secondStart) / 1000;
+  check(second.finished, 'the next hand finishes too', await table.host.text());
+  check(secondTook < 40, `without another long wait for him (${secondTook.toFixed(0)}s for the whole hand)`);
+  check(await table.host.sees(/Gus\W*(AWAY|Folded)/i, 3000), 'he is still shown as away', await table.host.text());
+
+  // He comes back.
+  await gus.button('I’m back').click();
+  check(await gus.page.waitForFunction(() => !document.body.innerText.includes('You ran out of time'), null, { timeout: 5000 }).then(() => true, () => false),
+    '"I\'m back" clears the notice', await gus.text());
+  await table.host.button('Next Hand').click();
+  await table.host.sees(/Pre-flop/);
+  check(await untilHoldemTurn(table, gus), 'next hand the action reaches him again', await gus.text());
+  const back = await clockOn(gus);
+  check(back >= 35, `on a full clock (${back}s)`, await gus.text());
+  check(await gus.page.getByRole('dialog').count() === 0, 'and the raise dialog from his timed-out turn has not come back by itself');
+  const third = await playOutHoldemHand(table);
+  check(third.finished, 'and he plays the hand himself');
+  const total = totalChips(await table.host.text(), ['Hank', 'Gina', 'Gus']);
+  check(total === 3000, 'the stacks still total $3000', `total ${total} — ${await table.host.text()}`);
+
+  // Closing the table leaves nothing on a guest's screen that suggests play.
+  await table.host.button('Next Hand').click();
+  await table.host.sees(/Pre-flop/);
+  table.host.page.on('dialog', (dialog) => dialog.accept().catch(() => {}));
+  await table.host.button('Back to lobby').click();
+  check(await gina.sees(/The host closed the table/, 8000), 'the host closes the table mid-hand', await gina.text());
+  const after = await gina.text();
+  check(!/is thinking|Waiting for (Hank|Gus)|\d+s( \||$)/.test(after), 'no "thinking", "waiting" or clock is left on a guest\'s screen', after);
   noProblems(table.all);
   await closeAll(table.all);
 });

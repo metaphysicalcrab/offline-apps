@@ -60,7 +60,19 @@ function dealCardFromShoe(state) {
   return result;
 }
 
+// An action applied on a remote player's behalf names the seat it was meant
+// for (`seatId`). Seats can shift between the moment the host looked the
+// player up and the moment the action is applied — someone removed in the same
+// tick — so the index is resolved again here, against the state the action
+// actually lands on. A seat that is gone drops the action.
 export function blackjackReducer(state, action) {
+  if (action.seatId == null) return reduce(state, action);
+  const playerIndex = state.players.findIndex((p) => p.id === action.seatId);
+  if (playerIndex === -1) return state;
+  return reduce(state, { ...action, playerIndex });
+}
+
+function reduce(state, action) {
   switch (action.type) {
     case 'PLACE_BET': {
       // Bets only move before the deal — a late bet (say, a guest's tap that

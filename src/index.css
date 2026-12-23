@@ -473,3 +473,15 @@ input:focus {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* A small button that keeps its look but takes a finger-sized (44px) tap. */
+.tap-target { position: relative; }
+.tap-target::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}

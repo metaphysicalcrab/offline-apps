@@ -11,12 +11,13 @@ export default function AddFundsButton({
   label = '＋ Add funds',
   title = 'Add funds',
   style,
+  className,
   themeStyles,
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} style={style} aria-haspopup="dialog">
+      <button type="button" onClick={() => setOpen(true)} style={style} className={className} aria-haspopup="dialog">
         {label}
       </button>
       {open && (

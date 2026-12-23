@@ -32,7 +32,7 @@ npm run dev
 ```bash
 npm test                 # unit tests (game engines, room rules, blackjack reducer)
 npx playwright install chromium   # once, for the multiplayer suite
-npm run test:e2e         # multiplayer end to end: real browsers + WebRTC, local signaling (~4 min)
+npm run test:e2e         # multiplayer end to end: real browsers + WebRTC, local signaling (~6 min)
 npm run walkthrough      # two-tab visual walkthrough -> e2e/walkthrough-output/walkthrough.html (needs a display)
 ```
 
