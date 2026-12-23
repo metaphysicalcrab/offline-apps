@@ -2,7 +2,7 @@
 title: Run the multiplayer end-to-end suite
 updated: 2026-12-23
 tags: [testing, e2e, multiplayer]
-related: [../decisions/2026-12-23-multiplayer-e2e-local-peerserver.md, ../learnings/2026-12-23-testing-webrtc-in-headless-containers.md, ../features/multiplayer-rooms.md]
+related: [../decisions/2026-12-23-multiplayer-e2e-local-peerserver.md, ../learnings/2026-12-23-testing-webrtc-in-headless-containers.md, ../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md, ../features/multiplayer-rooms.md]
 ---
 
 ## When to use
@@ -41,8 +41,18 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 | BJ16 | A dead first dial is retried |
 | BJ17 | Typing an amount while the table syncs underneath |
 | BJ18 | A player removed while disconnected is told on reconnect |
+| BJ19 | After the table closes, guests who joined by link or reloaded land on the lobby menu, not a stale join form |
+| BJ20 / HE5 | A guest who can't reach the host (reconnecting, or table closed) has no action buttons |
 | LINK | `/?join=CODE` link and QR for both games |
 | HE1–HE4 | Hold'em: full hands with chip conservation, dropped player folded and restored, late joiner, custom raise, top-up, heads-up drop and return |
+
+## The two-tab visual walkthrough
+
+`npm run walkthrough` plays one scripted session — Blackjack, then Hold'em — in a single real Chrome window with two tabs, and writes `e2e/walkthrough-output/walkthrough.html`: a storyboard with both tabs side by side at every step and the checks made there. Use it when you want to *see* a change, and after touching heartbeats, timers or reconnect logic: it is the only run where the tab behind is a genuine background tab (hidden, timers throttled), and it asserts that it is.
+
+- It opens a browser window, so it needs a display. On a server: `xvfb-run -a --server-args="-screen 0 2600x1900x24" npm run walkthrough`.
+- `node e2e/walkthrough.mjs [out-dir]` reuses the existing `dist/`.
+- The window screenshot at the top of the storyboard needs ImageMagick's `import`; without it that one picture is skipped.
 
 ## Adding a scenario
 
@@ -56,4 +66,4 @@ Use the helpers in `e2e/multiplayer.e2e.mjs` (`gather`, `startBlackjack`, `playO
 
 ## Limits
 
-Chromium only, loopback only. It does not prove the public PeerJS broker or the TURN relay are up, and it does not cover Safari. After changes to the connection code, also do one real two-phone game (one on Wi-Fi, one on cellular).
+Chromium only, loopback only. The scenario suite keeps every tab awake ([why](../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md)); only the walkthrough backgrounds one. Neither proves the public PeerJS broker or the TURN relay are up, and neither covers Safari. After changes to the connection code, also do one real two-phone game (one on Wi-Fi, one on cellular).

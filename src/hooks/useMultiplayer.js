@@ -150,7 +150,13 @@ export function useMultiplayer(gameTag = 'BJ') {
   const [signalingUp, setSignalingUp] = useState(true); // host: can new players find the room?
   const [canRetry, setCanRetry] = useState(false);      // guest: redial window ran out, table may still exist
   // Read once: a guest session saved before a reload, to resume on mount.
-  const [savedSession] = useState(() => readSavedSession(gameTag));
+  // The guest session this tab should pick back up after a reload. It stops
+  // being one as soon as that session ends, so a lobby opened later starts clean.
+  const [savedSession, setSavedSession] = useState(() => readSavedSession(gameTag));
+  const forgetSession = useCallback(() => {
+    writeStorage(sessionStorageKey(gameTag), null);
+    setSavedSession(null);
+  }, [gameTag]);
 
   const sessionRef = useRef(null);
   const onActionRef = useRef(null); // Host: callback for player actions
@@ -198,11 +204,11 @@ export function useMultiplayer(gameTag = 'BJ') {
 
   const leaveRoom = useCallback(() => {
     teardown({ farewell: true });
-    writeStorage(sessionStorageKey(gameTag), null);
+    forgetSession();
     resetUi();
     setStatus('idle');
     setError(null);
-  }, [teardown, resetUi, gameTag]);
+  }, [teardown, resetUi, forgetSession]);
 
   // ==========================================================================
   // Host
@@ -477,7 +483,7 @@ export function useMultiplayer(gameTag = 'BJ') {
     if (!isLive(s)) return;
     const wasSeated = s.seated;
     teardown();
-    writeStorage(sessionStorageKey(gameTag), null);
+    forgetSession();
     setCanRetry(false);
     if (wasSeated) {
       setStatus('disconnected');

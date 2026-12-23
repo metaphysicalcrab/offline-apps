@@ -634,6 +634,95 @@ await scenario('LINK', 'Scan-to-join link: /?join=CODE opens the right game with
   }
 });
 
+await scenario('BJ19', 'Blackjack: after the table closes, the lobby opens on its menu — not on the spent room code', async () => {
+  const host = await newDevice(stack, 'Hank');
+  const code = await hostRoom(host, 'Hank', 'blackjack');
+  // Gina arrives by scanned link; Gus types the code and later reloads mid-game.
+  const gina = await newDevice(stack, 'Gina');
+  await gina.page.goto(`${stack.appUrl}/?join=${code}`);
+  await gina.page.getByPlaceholder('Your name').fill('Gina');
+  await gina.button('Join').click();
+  check(await gina.sees(/Joined Room/, 20000), 'a guest joins by link', await gina.text());
+  const gus = await newDevice(stack, 'Gus');
+  await joinRoom(gus, 'Gus', code, 'blackjack');
+  const table = { host, guests: [gina, gus], all: [host, gina, gus], code };
+  await startBlackjack(table);
+  await gus.page.reload();
+  check(await gus.sees(/PLACE YOUR BET/, 25000), 'another guest reloads and resumes the seat', await gus.text());
+
+  host.page.once('dialog', (dialog) => dialog.accept());
+  await host.button('Back to lobby').click();
+  for (const [guest, how] of [[gina, 'joined by link'], [gus, 'reloaded mid-game']]) {
+    check(await guest.sees(/The host closed the table/, 8000), `the guest who ${how} is told the table closed`, await guest.text());
+    await guest.button('Return to Lobby').click();
+    check(await guest.sees(/Play Solo/, 5000), `…and lands on the lobby menu`, await guest.text());
+    check(await guest.page.getByLabel('Room code').count() === 0, `…with no join form holding the old code`, await guest.text());
+  }
+  // The link is spent for good: a round of solo play and back still shows the menu.
+  await gina.button(/Play Solo/).click();
+  await gina.button('Start Game').click();
+  check(await gina.sees(/PLACE YOUR BET/, 5000), 'the guest starts a solo game', await gina.text());
+  gina.page.once('dialog', (dialog) => dialog.accept());
+  await gina.button('Back to lobby').click();
+  check(await gina.sees(/Create Room/, 5000) && await gina.page.getByLabel('Room code').count() === 0,
+    'after solo play the lobby is still the menu', await gina.text());
+  noProblems(host, gina, gus);
+  await closeAll(table.all);
+});
+
+// Deal (again, if a natural ends a hand early) until it is the guest's turn.
+async function dealUntilGuestTurn(table, guest) {
+  for (let round = 0; round < 5; round++) {
+    for (const device of table.all) await device.button('Bet $25').click();
+    await table.host.sees(new RegExp(`${guest.name} \\| \\$25`));
+    await table.host.button(/^(Deal|New Shoe & Deal)$/).click();
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      if (await guest.button('Stand').count()) return true;
+      if (await table.host.button(/Next Hand|New Shoe & Deal/).count()) break;
+      for (const device of table.all) {
+        const decline = device.button('No Thanks');
+        if (await decline.count()) await decline.click().catch(() => {});
+      }
+      const stand = table.host.button('Stand');
+      if (await stand.count()) await stand.click().catch(() => {});
+      await sleep(250);
+    }
+    await table.host.button(/Next Hand|New Shoe & Deal/).click();
+    await guest.sees(/PLACE YOUR BET/);
+  }
+  return false;
+}
+
+await scenario('BJ20', 'Blackjack: a guest who can\'t reach the host isn\'t shown buttons that do nothing', async () => {
+  const table = await gather('blackjack', 'Hank', ['Gina']);
+  const [gina] = table.guests;
+  await startBlackjack(table);
+  check(await dealUntilGuestTurn(table, gina), 'it is the guest\'s turn: Hit / Stand are showing', await gina.text());
+  await gina.goOffline();
+  check(await gina.sees(/Your turn — reconnecting…/, 15000), 'offline on her turn: "Your turn — reconnecting…"', await gina.text());
+  check(await gina.button('Stand').count() === 0, '…and the action buttons are gone');
+  await gina.comeOnline();
+  // Back in time, her buttons return and she stands; back too late, the host
+  // has already stood for her. Either way the hand reaches a result.
+  const next = table.host.button(/Next Hand|New Shoe & Deal/);
+  for (let i = 0; i < 120 && !await next.count(); i++) {
+    const stand = gina.button('Stand');
+    if (await stand.count()) await stand.click().catch(() => {});
+    await sleep(250);
+  }
+  check(await next.count() > 0, 'back online, the hand carries on to a result', await table.host.text());
+  await table.host.button(/Next Hand|New Shoe & Deal/).click();
+  check(await gina.sees(/PLACE YOUR BET/, 30000), 'she is back for the next hand', await gina.text());
+
+  check(await dealUntilGuestTurn(table, gina), 'her turn again', await gina.text());
+  await table.host.button('Back to lobby').click(); // mid-hand: no confirmation
+  check(await gina.sees(/The host closed the table/, 8000), 'the host closes the table on her turn', await gina.text());
+  check(await gina.button('Stand').count() === 0 && await gina.button('Hit').count() === 0, 'her action buttons are gone', await gina.text());
+  noProblems(table.all);
+  await closeAll(table.all);
+});
+
 // ---- Hold'em ---------------------------------------------------------------
 
 async function startHoldem(table) {
@@ -784,6 +873,41 @@ await scenario('HE3', 'Hold\'em: late joiner is seated next hand; custom raise a
   'the late joiner is dealt into the next hand', await late.text());
   noProblems(table.all, late);
   await closeAll(table.all, late);
+});
+
+await scenario('HE5', 'Hold\'em: a guest who can\'t reach the host isn\'t shown buttons that do nothing', async () => {
+  const table = await gather('holdem', 'Hank', ['Gina']);
+  const [gina] = table.guests;
+  await startHoldem(table);
+  // Hank checks/calls (and deals) until the action is on Gina.
+  const untilGinasTurn = async () => {
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
+      if (await gina.button('Fold').count()) return true;
+      const deal = table.host.button(/^(Next Hand|Deal)$/);
+      if (await deal.count() && await deal.isEnabled()) await deal.click().catch(() => {});
+      else if (await table.host.button('Fold').count()) {
+        const choice = await table.host.button('Check').count() ? table.host.button('Check') : table.host.button(/^Call \$/);
+        await choice.click().catch(() => {});
+      }
+      await sleep(250);
+    }
+    return false;
+  };
+  check(await untilGinasTurn(), 'the action is on the guest: Fold / Call are showing', await gina.text());
+  await gina.goOffline();
+  check(await gina.sees(/Your turn — reconnecting…/, 15000), 'offline on her turn: "Your turn — reconnecting…"', await gina.text());
+  check(await gina.button('Fold').count() === 0, '…and the action buttons are gone');
+  await gina.comeOnline();
+  check(await gina.sees(/(Hand over|Between hands|Pre-flop|Flop|Turn|River) · HE-/, 30000), 'she reconnects', await gina.text());
+
+  check(await untilGinasTurn(), 'the action is on her again', await gina.text());
+  table.host.page.once('dialog', (dialog) => dialog.accept());
+  await table.host.button('Back to lobby').click();
+  check(await gina.sees(/The host closed the table/, 8000), 'the host closes the table on her turn', await gina.text());
+  check(await gina.button('Fold').count() === 0 && await gina.button(/^Call \$/).count() === 0, 'her action buttons are gone', await gina.text());
+  noProblems(table.all);
+  await closeAll(table.all);
 });
 
 await stack.stop();

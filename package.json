@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "generate-icons": "node scripts/generate-icons.js",
-    "test:e2e": "vite build && node e2e/multiplayer.e2e.mjs"
+    "test:e2e": "vite build && node e2e/multiplayer.e2e.mjs",
+    "walkthrough": "vite build && node e2e/walkthrough.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",
