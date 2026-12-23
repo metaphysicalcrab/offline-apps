@@ -39,8 +39,10 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 | BJ13 | Same seat opened in a second tab |
 | BJ14 / BJ15 | Per-player insurance; away and idle players can't stall it |
 | BJ16 | A dead first dial is retried |
+| BJ17 | Typing an amount while the table syncs underneath |
+| BJ18 | A player removed while disconnected is told on reconnect |
 | LINK | `/?join=CODE` link and QR for both games |
-| HE1–HE3 | Hold'em: full hands with chip conservation, dropped player folded and restored, late joiner, custom raise, top-up |
+| HE1–HE4 | Hold'em: full hands with chip conservation, dropped player folded and restored, late joiner, custom raise, top-up, heads-up drop and return |
 
 ## Adding a scenario
 

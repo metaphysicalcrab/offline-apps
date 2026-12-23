@@ -177,3 +177,101 @@ describe('insurance at a shared table', () => {
     expect(blackjackReducer(offer, { type: 'TAKE_INSURANCE' })).toBe(offer);
   });
 });
+
+// A table mid-hand: every seat has two cards and it's seat 0's turn.
+function playTable(names, hands) {
+  const base = tableOf(names);
+  return {
+    ...base,
+    phase: GAME_PHASE.PLAYER_TURN,
+    currentPlayerIndex: 0,
+    dealer: { cards: [card('9'), card('7')], hidden: true },
+    players: base.players.map((p, i) => ({
+      ...p,
+      chips: 900,
+      activeHandIndex: 0,
+      hands: [{ cards: hands[i].map((r) => card(r)), bet: 100, status: HAND_STATUS.PLAYING, isDoubled: false, insuranceBet: 0 }],
+    })),
+  };
+}
+const act = (type, playerIndex, handIndex = 0) => ({ type, playerIndex, handIndex });
+
+describe('play actions are only legal on your own turn', () => {
+  it('ignores a seat acting out of turn', () => {
+    const state = playTable(['Hank', 'Gina'], [['10', '6'], ['10', '7']]);
+    for (const type of ['HIT', 'STAND', 'DOUBLE', 'SURRENDER']) {
+      expect(blackjackReducer(state, act(type, 1))).toBe(state);
+    }
+  });
+
+  it('ignores a second tap that arrives after the turn has moved on', () => {
+    // Two Stands from the same guest land back to back: the first ends their
+    // turn, the second must not stand the next player's hand for them.
+    const state = playTable(['Hank', 'Gina', 'Gus'], [['10', '6'], ['10', '7'], ['10', '5']]);
+    const once = blackjackReducer(state, act('STAND', 0));
+    expect(once.currentPlayerIndex).toBe(1);
+    const twice = blackjackReducer(once, act('STAND', 0));
+    expect(twice).toBe(once);
+    expect(twice.players[1].hands[0].status).toBe(HAND_STATUS.PLAYING);
+  });
+
+  it('cannot re-stand a busted hand into a winner', () => {
+    // Bust on a hit, then a stray Stand arrives while the dealer is playing.
+    let state = playTable(['Hank'], [['10', '6']]);
+    state = { ...state, shoe: [card('K')] }; // next card busts
+    const bust = blackjackReducer(state, act('HIT', 0));
+    expect(bust.players[0].hands[0].status).toBe(HAND_STATUS.BUST);
+    expect(bust.phase).toBe(GAME_PHASE.DEALER_TURN);
+    const stray = blackjackReducer(bust, act('STAND', 0));
+    expect(stray).toBe(bust);
+    expect(stray.players[0].hands[0].status).toBe(HAND_STATUS.BUST);
+  });
+
+  it('cannot restart a finished round', () => {
+    // A late action during the results screen used to push the phase back to
+    // the dealer's turn, replaying the dealer and paying everyone twice.
+    const over = { ...playTable(['Hank', 'Gina'], [['10', '8'], ['10', '7']]), phase: GAME_PHASE.ROUND_OVER };
+    for (const type of ['HIT', 'STAND', 'DOUBLE', 'SPLIT', 'SURRENDER']) {
+      expect(blackjackReducer(over, act(type, 0))).toBe(over);
+      expect(blackjackReducer(over, act(type, 1))).toBe(over);
+    }
+  });
+
+  it('does not crash on a split with no cards on the table', () => {
+    const betting = tableOf(['Hank', 'Gina']);
+    expect(blackjackReducer(betting, act('SPLIT', 1))).toBe(betting);
+    expect(blackjackReducer(betting, { type: 'SPLIT' })).toBe(betting);
+  });
+
+  it('refuses moves the rules do not offer right now', () => {
+    const state = playTable(['Hank'], [['10', '6']]);
+    expect(blackjackReducer(state, act('SPLIT', 0))).toBe(state); // not a pair
+    // After a hit, the hand has three cards: no doubling any more.
+    const hit = blackjackReducer({ ...state, shoe: [card('2')] }, act('HIT', 0));
+    expect(hit.players[0].hands[0].cards).toHaveLength(3);
+    expect(blackjackReducer(hit, act('DOUBLE', 0))).toBe(hit);
+  });
+
+  it('ignores an action aimed at the wrong split hand', () => {
+    const state = playTable(['Hank'], [['8', '8']]);
+    const split = blackjackReducer({ ...state, shoe: [card('3'), card('2')] }, act('SPLIT', 0));
+    expect(split.players[0].hands).toHaveLength(2);
+    expect(split.players[0].activeHandIndex).toBe(0);
+    // Hand 1 isn't up yet.
+    expect(blackjackReducer(split, act('STAND', 0, 1))).toBe(split);
+    const first = blackjackReducer(split, act('STAND', 0, 0));
+    expect(first.players[0].activeHandIndex).toBe(1);
+    // ...and a repeat of that same Stand doesn't finish hand 1 as well.
+    expect(blackjackReducer(first, act('STAND', 0, 0))).toBe(first);
+  });
+
+  it('still plays a normal turn', () => {
+    const state = playTable(['Hank', 'Gina'], [['10', '6'], ['10', '7']]);
+    const stood = blackjackReducer(state, act('STAND', 0));
+    expect(stood.players[0].hands[0].status).toBe(HAND_STATUS.STAND);
+    expect(stood.currentPlayerIndex).toBe(1);
+    const doubled = blackjackReducer({ ...stood, shoe: [card('2')] }, act('DOUBLE', 1));
+    expect(doubled.players[1].hands[0]).toMatchObject({ bet: 200, isDoubled: true });
+    expect(doubled.phase).toBe(GAME_PHASE.DEALER_TURN);
+  });
+});

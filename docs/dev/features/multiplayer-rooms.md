@@ -35,8 +35,9 @@ The room layer under multi-device Blackjack and Hold'em: one player hosts, up to
 | Guest hears nothing for 15s, or the channel closes | Redial with backoff (0.5–5s) for 90s, then "Try Again" |
 | First join: room found but the dial goes nowhere | Redial for 20s before reporting it |
 | Guest reloads the page | Room + name restored from `sessionStorage`; rejoins automatically into the same seat |
-| Guest's link is silent/closed (host view) | Seat marked **away** (kept 120s): skipped at the deal with chips remembered, auto-stood / auto-folded after 5s on their turn, insurance declined for them |
+| Guest's link is silent/closed, or they left mid-hand (host view) | Seat is **away** (a dropped link keeps it 120s): skipped at the deal with chips remembered, auto-stood / auto-folded after 5s on their turn — each split hand gets its own clock — and insurance declined for them |
 | Same seat opened in a second tab | New tab takes the seat; the old one is told `REPLACED` |
+| Host removes a player | They get `KICKED` and don't auto-rejoin; if their link was down at the time, they're told on their device's next redial |
 | Host leaves / closes the table | Guests get `ROOM_CLOSED` ("The host closed the table") — no retry offered |
 | Host vanishes | Guests show "Reconnecting…" and can leave; the game does not continue without the host (DEC-004) |
 
@@ -46,7 +47,9 @@ The room layer under multi-device Blackjack and Hold'em: one player hosts, up to
 
 ## Extension points / gotchas
 
-- A new multiplayer game needs: a `gameTag`, a host `setOnAction` handler that validates every action against current state, seating driven by `players` (connected flags), and a policy for away players on their turn.
+- A new multiplayer game needs: a `gameTag`, a host `setOnAction` handler, validation of every remote action **in the engine/reducer** against the state it is applied to (the handler only sees the last rendered state), seating driven by `players` (connected flags), and a policy for away players on their turn.
+- A hidden desktop tab is throttled, not suspended: its timers may fire once a minute, which looks like a nap on every tick. The host only cycles its broker socket for a "nap" when the page is visible again.
+- A connected player who simply doesn't act gets the 30s clock in Blackjack; Hold'em has no clock for connected players.
 - Host reload or host loss still ends the room. Resuming a hosted table would need the host's state persisted and guests redialling the same code — the pieces exist (stable code, tokens), the persistence doesn't.
 - Hold'em broadcasts every hole card to every guest (and Blackjack the shoe) — fine among friends, not cheat-proof.
 - NAT traversal depends on public services: Google STUN, the free Open Relay TURN relay, and the PeerJS cloud broker. None has an SLA; the e2e suite does not exercise them.

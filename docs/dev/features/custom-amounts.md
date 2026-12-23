@@ -38,6 +38,7 @@ In multiplayer the guest's amount is sent to the host as an action and validated
 ## Extension points / gotchas
 
 - Chip buttons still work exactly as before; the dialog is an addition, not a replacement.
+- The dialog selects its prefilled amount once, when it opens. Don't tie that to props: at a multiplayer table the parent re-renders on every state sync, and re-selecting mid-entry makes the next keystroke replace what was typed (e2e BJ17).
 - Video Poker is untouched: it bets 1–5 coins on a fixed paytable, so a free-form amount doesn't apply.
 - Amounts are whole dollars everywhere — the engines assume integer chips.
 - `aria-label` on the field is `"<title> amount in dollars"`; the e2e suite finds it that way.

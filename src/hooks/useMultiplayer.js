@@ -19,7 +19,6 @@ async function getPeer() {
 // --- Timing ---------------------------------------------------------------
 const SIGNALING_TIMEOUT_MS = 12000;   // reaching the PeerJS broker
 const CONNECT_TIMEOUT_MS = 12000;     // one attempt to open a data channel + handshake
-const JOIN_NOT_FOUND_RETRY_MS = 4000; // a host mid-reconnect looks "not found" briefly
 const JOIN_REDIAL_WINDOW_MS = 20000;  // a first join redials a host it found for this long
 const HEARTBEAT_INTERVAL_MS = 2000;
 const SILENCE_SOFT_MS = 6000;         // show "reconnecting", keep the channel
@@ -225,6 +224,15 @@ export function useMultiplayer(gameTag = 'BJ') {
   };
 
   const handleJoin = (s, link, message) => {
+    if (s.kickedTokens.has(message.token)) {
+      // Removed while their link was down, so they never heard about it and
+      // their device is redialing on its own. Tell them now. (One time only:
+      // like any removed player, they can still join again by hand.)
+      s.kickedTokens.delete(message.token);
+      safeSend(link.conn, { type: MSG.KICKED });
+      closeSoon(link.conn);
+      return;
+    }
     const result = joinRoster(s.roster, { token: message.token, name: message.name });
     if (result.error) {
       if (result.error === 'full') safeSend(link.conn, { type: MSG.ROOM_FULL });
@@ -317,19 +325,30 @@ export function useMultiplayer(gameTag = 'BJ') {
     s.signalingTimer = setTimeout(() => reconnectSignaling(s), retryDelayMs(s.signalingAttempt++));
   };
 
+  // After a suspend the broker socket is often dead without having noticed,
+  // which would leave the room unjoinable until the OS finally times it out —
+  // so drop it and let the 'disconnected' handler bring up a fresh one.
+  const cycleBrokerSocket = (s) => {
+    s.cycleOnWake = false;
+    if (s.peer && !s.peer.destroyed && !s.peer.disconnected) {
+      try { s.peer.disconnect(); } catch { /* fine */ }
+    }
+  };
+
   const hostHeartbeat = (s) => {
     const now = Date.now();
     const slept = now - s.lastTick > SUSPEND_GAP_MS;
     s.lastTick = now;
     if (slept) {
       // The tab was suspended (phone locked / app switched). Don't punish
-      // guests for our own nap, and cycle the broker socket: after a sleep it
-      // is often dead without having noticed, which would make the room
-      // unjoinable until the OS finally times it out.
+      // guests for our own nap.
       for (const link of s.links) link.lastHeard = now;
-      if (s.peer && !s.peer.destroyed && !s.peer.disconnected) {
-        try { s.peer.disconnect(); } catch { /* fine */ }
-      }
+      // A hidden desktop tab isn't suspended, only throttled — its timers
+      // can run as rarely as once a minute, so every tick looks like a nap.
+      // Cycling a healthy socket each time would keep taking the room off
+      // the air; wait until someone is actually looking again.
+      if (document.visibilityState === 'hidden') s.cycleOnWake = true;
+      else cycleBrokerSocket(s);
     }
     for (const link of [...s.links]) {
       safeSend(link.conn, { type: MSG.PING });
@@ -426,6 +445,7 @@ export function useMultiplayer(gameTag = 'BJ') {
       roster: createRoster(),
       links: new Set(),
       linkBySeat: new Map(),
+      kickedTokens: new Set(),
       lastState: null,
       signalingAttempt: 0,
       lastTick: Date.now(),
@@ -476,13 +496,13 @@ export function useMultiplayer(gameTag = 'BJ') {
     safeClose(conn);
   };
 
-  const scheduleGuestRetry = (s, delay) => {
+  const scheduleGuestRetry = (s) => {
     if (!isLive(s)) return;
     clearTimeout(s.retryTimer);
     s.retryTimer = setTimeout(() => {
       s.retryTimer = null;
       guestAttempt(s);
-    }, delay ?? retryDelayMs(s.attempt++));
+    }, retryDelayMs(s.attempt++));
   };
 
   // An attempt to reach the host failed (`reason`: 'not-found' | 'timeout' |
@@ -493,16 +513,12 @@ export function useMultiplayer(gameTag = 'BJ') {
     const now = Date.now();
 
     if (!s.seated) {
-      // First join. "Not found" is retried briefly: a host whose phone just
-      // woke up is re-registering with the broker and looks absent for a
-      // second or two.
-      if (reason === 'not-found' && now - s.startedAt < JOIN_NOT_FOUND_RETRY_MS) {
-        scheduleGuestRetry(s, 1000);
-        return;
-      }
-      // The room is there but the dial went nowhere. A lost signaling
-      // message or a failed ICE check does that now and then, and a second
-      // dial usually lands — so don't make the player retype the code.
+      // First join. A 'timeout' means the room is there but the dial went
+      // nowhere: a lost signaling message or a failed ICE check does that now
+      // and then, and a second dial usually lands — so don't make the player
+      // retype the code. ('not-found' is final: the broker already holds a
+      // dial for about five seconds before reporting it, which covers a host
+      // that is mid-way through re-registering.)
       if (reason === 'timeout' && now - s.startedAt < JOIN_REDIAL_WINDOW_MS) {
         scheduleGuestRetry(s);
         return;
@@ -750,6 +766,7 @@ export function useMultiplayer(gameTag = 'BJ') {
       const s = sessionRef.current;
       if (!s || s.closed) return;
       if (s.role === 'host') {
+        if (s.cycleOnWake) cycleBrokerSocket(s);
         if (s.peer?.disconnected) reconnectSignaling(s);
         return;
       }
@@ -814,6 +831,10 @@ export function useMultiplayer(gameTag = 'BJ') {
       s.linkBySeat.delete(playerId);
       safeSend(link.conn, { type: MSG.KICKED });
       closeSoon(link.conn);
+    } else {
+      // No link to tell them over — catch their next automatic redial.
+      const seat = s.roster.seats.find((candidate) => candidate.id === playerId);
+      if (seat) s.kickedTokens.add(seat.token);
     }
     s.roster = removeSeat(s.roster, playerId, { forget: true });
     publishRoster(s);

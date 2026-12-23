@@ -154,7 +154,8 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
       if (action.type === 'HOLDEM_RECHARGE') {
         // A guest topping up their own stack — between hands only.
         if (!BETWEEN_HANDS.includes(g.phase) || !isValidAmount(action.amount, { min: 1, max: MAX_ADD_FUNDS })) return;
-        setGame(addChips(g, playerId, action.amount));
+        // Functional update: two top-ups landing together must both count.
+        setGame((cur) => (cur ? addChips(cur, playerId, action.amount) : cur));
         return;
       }
       if (action.type !== 'HOLDEM_ACTION') return;
@@ -347,7 +348,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
       if (multiplayer.connectionStatus !== 'connected') return;
       multiplayer.sendAction({ type: 'HOLDEM_RECHARGE', amount });
     } else {
-      setGame(addChips(g, effectiveLocalId, amount));
+      setGame((cur) => (cur ? addChips(cur, effectiveLocalId, amount) : cur));
     }
     haptics?.vibrate?.(HAPTIC_PATTERNS.success);
     audio?.playSuccess?.();
@@ -635,7 +636,12 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   const legal = isMyTurn ? getLegalActions(game) : [];
   const handOver = game.phase === HOLDEM_PHASES.HAND_OVER;
   const betweenHands = BETWEEN_HANDS.includes(game.phase);
-  const canDeal = game.players.length >= 2;
+  // In a room the next hand reseats from who's actually here, so a guest who
+  // was sat out while away (leaving the host alone at the table) can be dealt
+  // back in as soon as they return.
+  const canDeal = isMultiplayer
+    ? multiplayer.players.filter((p) => p.connected !== false).length >= 2
+    : game.players.length >= 2;
   const linkStatus = isMultiplayer ? multiplayer.connectionStatus : 'connected';
   const showAll = handOver && game.results?.perPlayer.some((r) => r.handName);
   const currentActor = game.currentIndex >= 0 ? game.players[game.currentIndex] : null;
@@ -816,7 +822,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 disabled={!canDeal}
                 style={{ ...styles.actionBtn, ...themeStyles?.buttonPrimary, flex: 1, maxWidth: 260, opacity: canDeal ? 1 : 0.4 }}
               >
-                {handOver ? 'Next Hand' : 'Deal'}
+                {!canDeal ? 'Waiting for players…' : handOver ? 'Next Hand' : 'Deal'}
               </button>
             ) : (
               <span style={{ ...themeStyles?.textMuted, fontSize: 13, padding: '12px 0' }}>

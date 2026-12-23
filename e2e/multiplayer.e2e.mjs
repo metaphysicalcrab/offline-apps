@@ -581,6 +581,40 @@ await scenario('BJ16', 'Blackjack: a first connection attempt that goes nowhere 
   await closeAll(host, gina);
 });
 
+await scenario('BJ17', 'Blackjack: typing an amount isn\'t disturbed by the table updating underneath', async () => {
+  const table = await gather('blackjack', 'Hank', ['Gina']);
+  const [gina] = table.guests;
+  await startBlackjack(table);
+  await gina.button(/Type a custom amount/).click();
+  const field = gina.page.getByLabel('Your bet amount in dollars');
+  await field.pressSequentially('2');
+  // Another player bets — a state sync lands on Gina's device mid-entry.
+  await table.host.button('Bet $25').click();
+  check(await gina.sees(/Hank \| \$25/), 'the other player\'s bet arrives while the dialog is open', await gina.text());
+  await table.host.button('Bet $100').click();
+  await gina.sees(/Hank \| \$125/);
+  await field.pressSequentially('50');
+  check(await field.inputValue() === '250', 'the digits typed before and after the update are all there', await field.inputValue());
+  await field.press('Enter');
+  check(await table.host.sees(/Gina \| \$250/, 8000), 'and the host receives the $250 bet', await table.host.text());
+  noProblems(table.all);
+  await closeAll(table.all);
+});
+
+await scenario('BJ18', 'Blackjack: a player removed while disconnected is told when their device reconnects', async () => {
+  const table = await gather('blackjack', 'Hank', ['Gina']);
+  const [gina] = table.guests;
+  await gina.goOffline();
+  check(await table.host.sees(/Gina\W*reconnecting/, 30000), 'the host sees the guest drop', await table.host.text());
+  await table.host.button('Remove Gina').click();
+  check(await table.host.sees(/Players \(1\/6\)/), 'the host removes them');
+  await gina.comeOnline();
+  check(await gina.sees(/The host removed you/, 30000), 'their device reconnects and is told it was removed', await gina.text());
+  await sleep(6000);
+  check(/Players \(1\/6\)/.test(await table.host.text()), 'and does not slip back into the room', await table.host.text());
+  await closeAll(table.all);
+});
+
 await scenario('LINK', 'Scan-to-join link: /?join=CODE opens the right game with the code filled in', async () => {
   for (const [game, joinedText] of [['blackjack', /Joined Room/], ['holdem', /Joined (Room|Table)/]]) {
     const host = await newDevice(stack, 'Hank');
@@ -674,6 +708,36 @@ await scenario('HE2', 'Hold\'em: a dropped player is folded for them; they retur
     'and is dealt into the next hand in their own seat', await gina.text());
   const second = await playOutHoldemHand(table);
   check(second.finished, 'the next hand plays with all three');
+  await closeAll(table.all);
+});
+
+await scenario('HE4', 'Hold\'em heads-up: the guest drops between hands, comes back, and is dealt in again', async () => {
+  const table = await gather('holdem', 'Hank', ['Gina']);
+  const [gina] = table.guests;
+  await startHoldem(table);
+  const first = await playOutHoldemHand(table);
+  check(first.finished, 'the first hand finishes');
+  const stack = Number((await gina.page.locator('.bj-bottom').innerText()).match(/\$(\d+)/)?.[1]);
+
+  await gina.goOffline();
+  check(await table.host.sees(/Gina\W*AWAY/i, 30000), 'the host sees the guest go away', await table.host.text());
+  const waiting = table.host.button('Waiting for players…');
+  check(await waiting.count() === 1 && await waiting.isDisabled(),
+    'with nobody to play, the host is told the table is waiting instead of being offered a deal', await table.host.text());
+
+  await gina.comeOnline();
+  check(await gina.sees(/Hand over · HE-/, 30000), 'the guest reconnects to the table', await gina.text());
+  const deal = table.host.button('Next Hand');
+  check(await deal.waitFor({ timeout: 10000 }).then(() => deal.isEnabled(), () => false), 'the host can deal again once the guest is back');
+  await deal.click();
+  check(await gina.sees(/Pre-flop · HE-/, 10000) && (await gina.page.locator('.bj-bottom').innerText()).includes('Gina'),
+    'and the guest is dealt back in', await gina.text());
+  const text = await gina.page.locator('.bj-bottom').innerText();
+  const now = Number(text.match(/\$(\d+)/)?.[1]);
+  check(Math.abs(now - stack) <= 10, `with the stack they left with ($${stack}, now $${now} after blinds)`, text);
+  const second = await playOutHoldemHand(table);
+  check(second.finished, 'the next hand plays out heads-up');
+  noProblems(table.all);
   await closeAll(table.all);
 });
 

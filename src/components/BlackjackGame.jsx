@@ -107,11 +107,13 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   const isHost = !isMultiplayer || multiplayer.isHost;
   // Connected to the table but not dealt in yet (joined mid-hand).
   const isSpectating = isMultiplayer && localPlayerIndex === -1;
-  // Players whose connection has dropped; the host keeps their seat warm.
-  const awayIds = useMemo(
-    () => new Set(multiplayer.players.filter(p => p.connected === false).map(p => p.id)),
-    [multiplayer.players],
-  );
+  // Seats nobody is playing right now: the connection dropped (the host keeps
+  // the seat warm), or the player left mid-hand and their cards are still out.
+  const awayIds = useMemo(() => {
+    if (!isMultiplayer || multiplayer.players.length === 0) return new Set();
+    const here = new Set(multiplayer.players.filter(p => p.connected !== false).map(p => p.id));
+    return new Set(game.players.filter(p => p.id && !p.isNPC && !here.has(p.id)).map(p => p.id));
+  }, [isMultiplayer, multiplayer.players, game.players]);
   const currentPlayerIsAway = isPlayerTurn && awayIds.has(currentPlayer?.id);
   // Host: last known stack per seat, so a guest who drops out and comes back
   // later sits down with the chips they left with.
@@ -157,8 +159,10 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
         return;
       }
 
-      // Player turn: validate it's this player's turn
-      if (g.phase === GAME_PHASE.PLAYER_TURN && playerIndex !== g.currentPlayerIndex) return;
+      // Play actions: only on this player's own turn. (The reducer checks
+      // again against the state it actually applies to, which is what stops a
+      // tap that arrives late or twice.)
+      if (g.phase !== GAME_PHASE.PLAYER_TURN || playerIndex !== g.currentPlayerIndex) return;
       const hi = g.players[playerIndex].activeHandIndex;
 
       switch (action.type) {
@@ -175,18 +179,19 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   useEffect(() => {
     if (!isMultiplayer || !multiplayer.isHost || game.phase !== GAME_PHASE.BETTING) return;
 
+    // Remove players who left (or whose seat expired after a long absence)
+    // first, so a full table has room for whoever is taking their place.
+    for (const gp of game.players) {
+      if (gp.id && gp.id !== HOST_PLAYER_ID && !multiplayer.players.some(mp => mp.id === gp.id)) {
+        game.removePlayer(gp.id);
+      }
+    }
     // Seat players who are here and not yet dealt in (new arrivals, and
     // anyone who was sat out while away), with the stack they left with.
     for (const mp of multiplayer.players) {
       if (mp.isHost || mp.connected === false) continue;
       if (!game.players.some(p => p.id === mp.id)) {
         game.addPlayer(mp.name, mp.id, false, chipMemoryRef.current.get(mp.id));
-      }
-    }
-    // Remove players who left (or whose seat expired after a long absence)
-    for (const gp of game.players) {
-      if (gp.id && gp.id !== HOST_PLAYER_ID && !multiplayer.players.some(mp => mp.id === gp.id)) {
-        game.removePlayer(gp.id);
       }
     }
   }, [multiplayer.players, isMultiplayer, multiplayer.isHost, game.phase]);
@@ -234,7 +239,9 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       clearInterval(interval);
       clearTimeout(timeout);
     };
-  }, [game.currentPlayerIndex, game.phase, isMultiplayer, multiplayer.isHost, isPlayerTurn, currentPlayerIsAway]);
+    // The active hand is part of "whose turn": a split gives the same seat a
+    // second hand, and it needs its own clock or the table waits forever.
+  }, [game.currentPlayerIndex, currentPlayer?.activeHandIndex, game.phase, isMultiplayer, multiplayer.isHost, isPlayerTurn, currentPlayerIsAway]);
 
   // --- NPC auto-play during player turn ---
   useEffect(() => {

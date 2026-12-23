@@ -18,14 +18,21 @@ export default function AmountDialog({
 }) {
   const [text, setText] = useState(initialValue != null ? String(initialValue) : '');
   const inputRef = useRef(null);
+  // Callers pass a fresh onClose every render; keep the latest without
+  // re-running the mount effect.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  // Once, on open: select the prefilled amount so typing replaces it. This
+  // must not re-run while the dialog is up — at a multiplayer table the
+  // parent re-renders on every sync, and re-selecting mid-entry would make
+  // the next keystroke wipe what was already typed.
   useEffect(() => {
-    // Select the prefilled amount so typing replaces it.
     inputRef.current?.select();
-    const handleKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const handleKey = (e) => { if (e.key === 'Escape') onCloseRef.current(); };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  }, []);
 
   const amount = parseAmountInput(text);
   const problem = describeAmountProblem(amount, { min, max });

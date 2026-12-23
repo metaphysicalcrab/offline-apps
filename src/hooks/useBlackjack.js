@@ -1,7 +1,7 @@
 import { useReducer, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalStorage } from './useLocalStorage.js';
 import {
-  BLACKJACK_CONFIG, GAME_PHASE, HAND_STATUS,
+  BLACKJACK_CONFIG, BLACKJACK_ACTIONS, GAME_PHASE, HAND_STATUS,
   STORAGE_KEYS, CHIP_DENOMINATIONS,
 } from '../constants.js';
 import {
@@ -33,6 +33,25 @@ export function createInitialState({ config, initialChips }) {
     // Seat indexes that have answered the current insurance offer.
     insuranceDecided: [],
   };
+}
+
+// A play action (hit/stand/double/split/surrender) is legal only during the
+// player turn, for the seat and hand whose turn it is, and only if the rules
+// offer that move right now. The UI enforces this for a local player, but a
+// multiplayer guest's tap arrives later than it was made — after their turn
+// ended, after the round resolved, or twice in a row — and an unguarded
+// action there would re-stand a busted hand, replay the dealer, or skip the
+// next player.
+function canPlay(state, action, move) {
+  if (state.phase !== GAME_PHASE.PLAYER_TURN) return false;
+  const { playerIndex, handIndex } = action;
+  if (playerIndex !== state.currentPlayerIndex) return false;
+  const player = state.players[playerIndex];
+  if (!player || handIndex !== player.activeHandIndex) return false;
+  const hand = player.hands[handIndex];
+  if (!hand || hand.status !== HAND_STATUS.PLAYING) return false;
+  const isFirstAction = hand.cards.length === 2 && !hand.isDoubled;
+  return getAvailableActions(hand, player.hands.length, state.config, player.chips, isFirstAction).includes(move);
 }
 
 function dealCardFromShoe(state) {
@@ -213,6 +232,7 @@ export function blackjackReducer(state, action) {
     }
 
     case 'HIT': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.HIT)) return state;
       const { playerIndex, handIndex } = action;
       const result = dealCard(state.shoe);
       if (!result) return state;
@@ -246,6 +266,7 @@ export function blackjackReducer(state, action) {
     }
 
     case 'STAND': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.STAND)) return state;
       const { playerIndex, handIndex } = action;
       const players = [...state.players];
       const player = { ...players[playerIndex] };
@@ -258,6 +279,7 @@ export function blackjackReducer(state, action) {
     }
 
     case 'DOUBLE': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.DOUBLE)) return state;
       const { playerIndex, handIndex } = action;
       const result = dealCard(state.shoe);
       if (!result) return state;
@@ -287,6 +309,7 @@ export function blackjackReducer(state, action) {
     }
 
     case 'SPLIT': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.SPLIT)) return state;
       const { playerIndex, handIndex } = action;
       const players = [...state.players];
       const player = { ...players[playerIndex] };
@@ -357,6 +380,7 @@ export function blackjackReducer(state, action) {
     }
 
     case 'SURRENDER': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.SURRENDER)) return state;
       const { playerIndex, handIndex } = action;
       const players = [...state.players];
       const player = { ...players[playerIndex] };
@@ -613,6 +637,21 @@ function advanceToNextHand(state) {
 
 const ROUND_HISTORY_MAX = 200;
 
+// Remembers (per tab) the last finished round this device counted toward its
+// stats, identified by the cards that were dealt — card ids are unique within
+// a shoe, so two different rounds never look alike. Returns true if this
+// round was the one already counted.
+const COUNTED_ROUND_KEY = 'draw-bj-counted-round';
+function alreadyCounted(dealerCards, ownHands) {
+  const ids = (cards) => cards.map((c) => c.id).join('.');
+  const fingerprint = `${ids(dealerCards)}|${ownHands.map((h) => ids(h.cards)).join('/')}`;
+  try {
+    if (sessionStorage.getItem(COUNTED_ROUND_KEY) === fingerprint) return true;
+    sessionStorage.setItem(COUNTED_ROUND_KEY, fingerprint);
+  } catch { /* storage unavailable — count the round */ }
+  return false;
+}
+
 // `isPassive` marks a multiplayer guest: its state is a mirror of the host's
 // (via SYNC_STATE), so it must never run the dealer/resolve timers itself.
 // `localPlayerId` says which seat is this device's player at a multiplayer
@@ -694,7 +733,10 @@ export function useBlackjack(isPassive = false, localPlayerId = null) {
   useEffect(() => {
     if (state.phase === GAME_PHASE.ROUND_OVER && state.results) {
       const humanIndex = findLocalIndex(state.players);
-      const ownResult = humanIndex >= 0 ? state.results[humanIndex] : null;
+      let ownResult = humanIndex >= 0 ? state.results[humanIndex] : null;
+      // A guest that reloads (or reconnects) on the results screen is handed
+      // the same finished round again — count it once.
+      if (ownResult && isPassive && alreadyCounted(state.dealer.cards, ownResult.hands)) ownResult = null;
       if (ownResult) {
         setSavedStats(prev => {
           const newStats = { ...prev };
