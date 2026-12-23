@@ -398,6 +398,72 @@ export function applyAction(state, action) {
   return s;
 }
 
+const MAX_SEATS = 6;
+
+function isBetweenHands(state) {
+  return state.phase === HOLDEM_PHASES.WAITING || state.phase === HOLDEM_PHASES.HAND_OVER;
+}
+
+// Seat a new player between hands (a multiplayer guest who arrived late, or
+// one coming back after being sat out). No-op mid-hand, when the table is
+// full, or if that id is already seated.
+export function seatPlayer(state, { id, name, chips, isNPC = false }) {
+  if (!isBetweenHands(state)) return state;
+  if (state.players.length >= MAX_SEATS) return state;
+  if (state.players.some((p) => p.id === id)) return state;
+  const s = cloneState(state);
+  s.players.push({
+    id,
+    name,
+    chips,
+    isNPC: !!isNPC,
+    hole: [],
+    folded: false,
+    allIn: false,
+    sittingOut: chips === 0,
+    betThisStreet: 0,
+    totalCommitted: 0,
+    hasActedThisStreet: false,
+  });
+  return s;
+}
+
+// Take a player's seat away between hands (they left, or are away). The
+// button keeps pointing at the same person where possible. No-op mid-hand or
+// for an unknown id.
+export function unseatPlayer(state, id) {
+  if (!isBetweenHands(state)) return state;
+  const index = state.players.findIndex((p) => p.id === id);
+  if (index === -1) return state;
+  const s = cloneState(state);
+  s.players.splice(index, 1);
+  if (index < s.buttonIndex) s.buttonIndex -= 1;
+  if (s.players.length > 0) s.buttonIndex %= s.players.length;
+  else s.buttonIndex = 0;
+  // Results index into the old seating; they don't survive a reseat.
+  s.results = null;
+  if (s.phase === HOLDEM_PHASES.HAND_OVER) {
+    s.phase = HOLDEM_PHASES.WAITING;
+    s.pot = 0;
+    s.community = [];
+    s.currentIndex = -1;
+  }
+  return s;
+}
+
+// Top up a seat's stack between hands (a rebuy). No-op mid-hand, for an
+// unknown seat, or for a non-positive / fractional amount.
+export function addChips(state, id, amount) {
+  if (!isBetweenHands(state)) return state;
+  if (!Number.isInteger(amount) || amount <= 0) return state;
+  if (!state.players.some((p) => p.id === id)) return state;
+  const s = cloneState(state);
+  s.players = s.players.map((p) => (
+    p.id === id ? { ...p, chips: p.chips + amount, sittingOut: false } : p
+  ));
+  return s;
+}
+
 export function nextHand(state) {
   const s = cloneState(state);
   const next = nextIndexWhere(s.players, s.buttonIndex, (p) => p.chips > 0);

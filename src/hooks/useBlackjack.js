@@ -1,7 +1,7 @@
 import { useReducer, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalStorage } from './useLocalStorage.js';
 import {
-  BLACKJACK_CONFIG, GAME_PHASE, HAND_STATUS,
+  BLACKJACK_CONFIG, BLACKJACK_ACTIONS, GAME_PHASE, HAND_STATUS,
   STORAGE_KEYS, CHIP_DENOMINATIONS,
 } from '../constants.js';
 import {
@@ -12,7 +12,8 @@ import {
 import { getHiLoValue } from '../game/blackjackStrategy.js';
 import { getNPCBet } from '../game/npcPlayer.js';
 
-function createInitialState({ config, initialChips }) {
+// Exported for unit tests; components go through the hook.
+export function createInitialState({ config, initialChips }) {
   return {
     shoe: createShoe(config.deckCount),
     phase: GAME_PHASE.BETTING,
@@ -29,7 +30,28 @@ function createInitialState({ config, initialChips }) {
     config,
     message: null,
     results: null,
+    // Seat indexes that have answered the current insurance offer.
+    insuranceDecided: [],
   };
+}
+
+// A play action (hit/stand/double/split/surrender) is legal only during the
+// player turn, for the seat and hand whose turn it is, and only if the rules
+// offer that move right now. The UI enforces this for a local player, but a
+// multiplayer guest's tap arrives later than it was made — after their turn
+// ended, after the round resolved, or twice in a row — and an unguarded
+// action there would re-stand a busted hand, replay the dealer, or skip the
+// next player.
+function canPlay(state, action, move) {
+  if (state.phase !== GAME_PHASE.PLAYER_TURN) return false;
+  const { playerIndex, handIndex } = action;
+  if (playerIndex !== state.currentPlayerIndex) return false;
+  const player = state.players[playerIndex];
+  if (!player || handIndex !== player.activeHandIndex) return false;
+  const hand = player.hands[handIndex];
+  if (!hand || hand.status !== HAND_STATUS.PLAYING) return false;
+  const isFirstAction = hand.cards.length === 2 && !hand.isDoubled;
+  return getAvailableActions(hand, player.hands.length, state.config, player.chips, isFirstAction).includes(move);
 }
 
 function dealCardFromShoe(state) {
@@ -38,13 +60,18 @@ function dealCardFromShoe(state) {
   return result;
 }
 
-function reducer(state, action) {
+export function blackjackReducer(state, action) {
   switch (action.type) {
     case 'PLACE_BET': {
+      // Bets only move before the deal — a late bet (say, a guest's tap that
+      // crosses the host's Deal on the wire) must not wipe a dealt hand.
+      if (state.phase !== GAME_PHASE.BETTING) return state;
       const { playerIndex, amount } = action;
+      if (!state.players[playerIndex]) return state;
       const players = [...state.players];
       const player = { ...players[playerIndex] };
-      if (amount > player.chips || amount <= 0) return state;
+      // 0 clears the bet.
+      if (!Number.isInteger(amount) || amount > player.chips || amount < 0) return state;
       player.hands = [{ cards: [], bet: amount, status: HAND_STATUS.PLAYING, isDoubled: false, insuranceBet: 0 }];
       player.activeHandIndex = 0;
       players[playerIndex] = player;
@@ -124,15 +151,27 @@ function reducer(state, action) {
       return {
         ...state, shoe, dealtCards, dealer, players: turnPlayers,
         phase, currentPlayerIndex, message: null, results: null,
+        insuranceDecided: [],
       };
     }
 
     case 'DECLINE_INSURANCE':
     case 'TAKE_INSURANCE': {
+      if (state.phase !== GAME_PHASE.INSURANCE) return state;
+      // Each human answers for themselves: at a multiplayer table one
+      // player's quick "no thanks" must not take the offer away from the
+      // rest. A decline with no seat means "nobody else wants it" (solo
+      // play, or the host closing the window on slow/absent players).
+      const seat = action.playerIndex;
+      const hasSeat = Number.isInteger(seat) && Boolean(state.players[seat]);
+      const decided = new Set(state.insuranceDecided || []);
+      if (action.type === 'TAKE_INSURANCE' && !hasSeat) return state;
+      if (hasSeat && decided.has(seat)) return state; // already answered
+
       // Insurance applies only to the player who took it — NPCs never insure
       // (basic strategy) and one player's decision must not stake the others.
       const players = state.players.map((p, i) => {
-        if (action.type === 'TAKE_INSURANCE' && i === action.playerIndex && !p.isNPC) {
+        if (action.type === 'TAKE_INSURANCE' && i === seat && !p.isNPC) {
           const insuranceBet = Math.floor(p.hands[0].bet / 2);
           if (p.chips >= insuranceBet) {
             return {
@@ -145,6 +184,13 @@ function reducer(state, action) {
         return p;
       });
 
+      if (hasSeat) decided.add(seat);
+      else players.forEach((_, i) => decided.add(i));
+      const stillDeciding = players.some((p, i) => !p.isNPC && !decided.has(i));
+      if (stillDeciding) {
+        return { ...state, players, insuranceDecided: [...decided] };
+      }
+
       // Insurance is settled — now the dealer peeks. If the dealer has a
       // natural (or every player already stands pat) the round ends before
       // any player acts.
@@ -152,7 +198,9 @@ function reducer(state, action) {
       const firstPlayable = findFirstPlayableHand(players);
 
       if (dealerHasBlackjack || !firstPlayable) {
-        return { ...state, players, phase: GAME_PHASE.DEALER_TURN, currentPlayerIndex: 0 };
+        return {
+          ...state, players, phase: GAME_PHASE.DEALER_TURN, currentPlayerIndex: 0, insuranceDecided: [],
+        };
       }
 
       // Position the turn on the first hand needing action (skipping any
@@ -165,6 +213,7 @@ function reducer(state, action) {
         players: positioned,
         phase: GAME_PHASE.PLAYER_TURN,
         currentPlayerIndex: firstPlayable.playerIndex,
+        insuranceDecided: [],
       };
     }
 
@@ -183,6 +232,7 @@ function reducer(state, action) {
     }
 
     case 'HIT': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.HIT)) return state;
       const { playerIndex, handIndex } = action;
       const result = dealCard(state.shoe);
       if (!result) return state;
@@ -216,6 +266,7 @@ function reducer(state, action) {
     }
 
     case 'STAND': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.STAND)) return state;
       const { playerIndex, handIndex } = action;
       const players = [...state.players];
       const player = { ...players[playerIndex] };
@@ -228,6 +279,7 @@ function reducer(state, action) {
     }
 
     case 'DOUBLE': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.DOUBLE)) return state;
       const { playerIndex, handIndex } = action;
       const result = dealCard(state.shoe);
       if (!result) return state;
@@ -257,6 +309,7 @@ function reducer(state, action) {
     }
 
     case 'SPLIT': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.SPLIT)) return state;
       const { playerIndex, handIndex } = action;
       const players = [...state.players];
       const player = { ...players[playerIndex] };
@@ -327,6 +380,7 @@ function reducer(state, action) {
     }
 
     case 'SURRENDER': {
+      if (!canPlay(state, action, BLACKJACK_ACTIONS.SURRENDER)) return state;
       const { playerIndex, handIndex } = action;
       const players = [...state.players];
       const player = { ...players[playerIndex] };
@@ -463,8 +517,10 @@ function reducer(state, action) {
 
     case 'RESET': {
       // Carry the bankroll forward when provided (leaving the table shouldn't
-      // wipe a player's chips); omit it for a true factory reset.
-      return createInitialState({ config: state.config, initialChips: action.initialChips });
+      // wipe a player's chips); omit it for a true factory reset. A guest
+      // leaving a multiplayer table passes its own rules back in, since the
+      // synced state carried the host's.
+      return createInitialState({ config: action.config ?? state.config, initialChips: action.initialChips });
     }
 
     case 'APPLY_CONFIG': {
@@ -478,8 +534,9 @@ function reducer(state, action) {
     }
 
     case 'SYNC_STATE': {
-      // Guest receives full state from host — replace everything except config
-      return { ...action.state, config: state.config };
+      // Guest receives full state from host — replace everything, table
+      // rules included, so both sides offer the same actions.
+      return { ...action.state, config: action.state.config ?? state.config };
     }
 
     case 'ADD_PLAYER': {
@@ -495,10 +552,21 @@ function reducer(state, action) {
           name,
           id: id || null,
           isNPC: action.isNPC || false,
-          chips: state.config.startingChips,
+          chips: Number.isFinite(action.chips) && action.chips >= 0 ? action.chips : state.config.startingChips,
           hands: [{ cards: [], bet: 0, status: HAND_STATUS.PLAYING, isDoubled: false, insuranceBet: 0 }],
           activeHandIndex: 0,
         }],
+      };
+    }
+
+    case 'SET_PLAYER_IDENTITY': {
+      const { playerIndex, id, name } = action;
+      if (!state.players[playerIndex]) return state;
+      return {
+        ...state,
+        players: state.players.map((p, i) => (
+          i === playerIndex ? { ...p, id: id ?? p.id, name: name || p.name } : p
+        )),
       };
     }
 
@@ -569,9 +637,26 @@ function advanceToNextHand(state) {
 
 const ROUND_HISTORY_MAX = 200;
 
+// Remembers (per tab) the last finished round this device counted toward its
+// stats, identified by the cards that were dealt — card ids are unique within
+// a shoe, so two different rounds never look alike. Returns true if this
+// round was the one already counted.
+const COUNTED_ROUND_KEY = 'draw-bj-counted-round';
+function alreadyCounted(dealerCards, ownHands) {
+  const ids = (cards) => cards.map((c) => c.id).join('.');
+  const fingerprint = `${ids(dealerCards)}|${ownHands.map((h) => ids(h.cards)).join('/')}`;
+  try {
+    if (sessionStorage.getItem(COUNTED_ROUND_KEY) === fingerprint) return true;
+    sessionStorage.setItem(COUNTED_ROUND_KEY, fingerprint);
+  } catch { /* storage unavailable — count the round */ }
+  return false;
+}
+
 // `isPassive` marks a multiplayer guest: its state is a mirror of the host's
 // (via SYNC_STATE), so it must never run the dealer/resolve timers itself.
-export function useBlackjack(isPassive = false) {
+// `localPlayerId` says which seat is this device's player at a multiplayer
+// table; without it (solo) that's the first non-NPC seat.
+export function useBlackjack(isPassive = false, localPlayerId = null) {
   const [savedChips, setSavedChips] = useLocalStorage(STORAGE_KEYS.BLACKJACK_CHIPS, null);
   const [savedStats, setSavedStats] = useLocalStorage(STORAGE_KEYS.BLACKJACK_STATS, {
     handsPlayed: 0, handsWon: 0, blackjacks: 0, pushes: 0,
@@ -584,24 +669,45 @@ export function useBlackjack(isPassive = false) {
   const config = { ...BLACKJACK_CONFIG, ...savedSettings };
   // Restore the persisted bankroll for the local human player.
   const [state, dispatch] = useReducer(
-    reducer,
+    blackjackReducer,
     { config, initialChips: savedChips ?? config.startingChips },
     createInitialState,
   );
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  const identityRef = useRef({ isPassive, localPlayerId });
+  identityRef.current = { isPassive, localPlayerId };
+  // Index of this device's own seat (-1 if it isn't seated yet).
+  const findLocalIndex = (players) => {
+    const { localPlayerId: id } = identityRef.current;
+    return id ? players.findIndex(p => p.id === id) : players.findIndex(p => !p.isNPC);
+  };
+
   // Session buy-in total (in-memory): restored stake plus any recharges.
   // Net session P&L = current chips − totalBuyIn.
   const [totalBuyIn, setTotalBuyIn] = useState(savedChips ?? config.startingChips);
 
-  // Save chips when round ends (find human player, not always index 0)
+  // Save chips when the round ends. A guest's stack is table money handed out
+  // by the host — it must not overwrite their own saved bankroll.
   useEffect(() => {
+    if (isPassive) return;
     if (state.phase === GAME_PHASE.ROUND_OVER) {
-      const human = state.players.find(p => !p.isNPC);
+      const human = state.players[findLocalIndex(state.players)];
       setSavedChips(human?.chips ?? config.startingChips);
     }
   }, [state.phase]);
+
+  // Guest: the session P&L baseline is the stack the host seated us with.
+  const seatedBaselineRef = useRef(false);
+  useEffect(() => {
+    if (!isPassive) { seatedBaselineRef.current = false; return; }
+    if (seatedBaselineRef.current) return;
+    const me = state.players[findLocalIndex(state.players)];
+    if (!me) return;
+    seatedBaselineRef.current = true;
+    setTotalBuyIn(me.chips + me.hands.reduce((sum, h) => sum + (h.cards.length ? h.bet : 0), 0));
+  }, [isPassive, localPlayerId, state.players]);
 
   // Auto-advance dealer turn (authoritative instances only — guests receive
   // these transitions via SYNC_STATE from the host)
@@ -622,24 +728,30 @@ export function useBlackjack(isPassive = false) {
     }
   }, [state.phase, isPassive]);
 
-  // Update stats when round ends (only count human player hands)
+  // Update stats when round ends (only this device's own hands — at a
+  // multiplayer table the other humans' hands aren't ours to count)
   useEffect(() => {
     if (state.phase === GAME_PHASE.ROUND_OVER && state.results) {
-      setSavedStats(prev => {
-        const newStats = { ...prev };
-        for (let i = 0; i < state.results.length; i++) {
-          if (state.players[i]?.isNPC) continue;
-          for (const hand of state.results[i].hands) {
+      const humanIndex = findLocalIndex(state.players);
+      let ownResult = humanIndex >= 0 ? state.results[humanIndex] : null;
+      // A guest that reloads (or reconnects) on the results screen is handed
+      // the same finished round again — count it once.
+      if (ownResult && isPassive && alreadyCounted(state.dealer.cards, ownResult.hands)) ownResult = null;
+      if (ownResult) {
+        setSavedStats(prev => {
+          const newStats = { ...prev };
+          for (const hand of ownResult.hands) {
             newStats.handsPlayed++;
             if (hand.result === 'win' || hand.result === 'blackjack') newStats.handsWon++;
             if (hand.result === 'blackjack') newStats.blackjacks++;
             if (hand.result === 'push') newStats.pushes++;
           }
-        }
-        return newStats;
-      });
+          return newStats;
+        });
+      }
       // Ring buffer of the human's round results — feeds the stats dashboard.
-      const humanIndex = state.players.findIndex(p => !p.isNPC);
+      // (Skipped for guests: their table stack isn't their bankroll.)
+      if (isPassive) return;
       const human = humanIndex >= 0 ? state.players[humanIndex] : null;
       const res = humanIndex >= 0 ? state.results[humanIndex] : null;
       if (human && res) {
@@ -651,10 +763,15 @@ export function useBlackjack(isPassive = false) {
     }
   }, [state.phase]);
 
+  // "Rebet" remembers our own last real bet — not a clear, and not a bet the
+  // host placed on behalf of another seat.
+  const rememberBet = useCallback((amount) => {
+    if (amount > 0) setLastBet(amount);
+  }, [setLastBet]);
   const placeBet = useCallback((playerIndex, amount) => {
     dispatch({ type: 'PLACE_BET', playerIndex, amount });
-    setLastBet(amount);
-  }, [setLastBet]);
+    if (playerIndex === findLocalIndex(stateRef.current.players)) rememberBet(amount);
+  }, [rememberBet]);
 
   const deal = useCallback(() => dispatch({ type: 'DEAL' }), []);
   const hit = useCallback((pi, hi) => dispatch({ type: 'HIT', playerIndex: pi, handIndex: hi }), []);
@@ -663,29 +780,41 @@ export function useBlackjack(isPassive = false) {
   const split = useCallback((pi, hi) => dispatch({ type: 'SPLIT', playerIndex: pi, handIndex: hi }), []);
   const surrender = useCallback((pi, hi) => dispatch({ type: 'SURRENDER', playerIndex: pi, handIndex: hi }), []);
   const takeInsurance = useCallback((playerIndex) => dispatch({ type: 'TAKE_INSURANCE', playerIndex }), []);
-  const declineInsurance = useCallback(() => dispatch({ type: 'DECLINE_INSURANCE' }), []);
+  // No seat = decline on behalf of everyone who hasn't answered yet.
+  const declineInsurance = useCallback((playerIndex) => dispatch({ type: 'DECLINE_INSURANCE', playerIndex }), []);
   const newRound = useCallback(() => dispatch({ type: 'NEW_ROUND' }), []);
   const reset = useCallback(() => {
     // Leaving the table keeps the bankroll; the session P&L baseline restarts.
-    const human = stateRef.current.players.find(p => !p.isNPC);
-    const chips = human?.chips ?? config.startingChips;
-    dispatch({ type: 'RESET', initialChips: chips });
-    setSavedChips(chips);
+    // A guest walks away with the bankroll they arrived with.
+    const players = stateRef.current.players;
+    const human = players[findLocalIndex(players)];
+    const chips = identityRef.current.isPassive
+      ? (savedChips ?? config.startingChips)
+      : (human?.chips ?? config.startingChips);
+    dispatch({ type: 'RESET', initialChips: chips, config });
+    if (!identityRef.current.isPassive) setSavedChips(chips);
     setTotalBuyIn(chips);
-  }, [config.startingChips, setSavedChips]);
+  }, [config.startingChips, savedChips, setSavedChips]);
   const recharge = useCallback((playerIndex, amount) => {
     dispatch({ type: 'RECHARGE', playerIndex, amount });
+    // The host also tops up guests' seats; only our own seat is our money.
+    const players = stateRef.current.players;
+    if (playerIndex !== findLocalIndex(players)) return;
     setTotalBuyIn(prev => prev + amount);
     // Persist immediately so a top-up survives a refresh mid-betting.
-    const human = stateRef.current.players.find(p => !p.isNPC);
-    setSavedChips((human?.chips ?? config.startingChips) + amount);
+    setSavedChips((players[playerIndex]?.chips ?? config.startingChips) + amount);
   }, [config.startingChips, setSavedChips]);
+  // Guest: a top-up we asked the host for still counts toward our buy-in.
+  const noteBuyIn = useCallback((amount) => setTotalBuyIn(prev => prev + amount), []);
+  const setPlayerIdentity = useCallback((playerIndex, id, name) => (
+    dispatch({ type: 'SET_PLAYER_IDENTITY', playerIndex, id, name })
+  ), []);
   const updateConfig = useCallback((partial) => {
     const next = { ...stateRef.current.config, ...partial };
     setSavedSettings(next);
     dispatch({ type: 'APPLY_CONFIG', config: next });
   }, [setSavedSettings]);
-  const addPlayer = useCallback((name, id, isNPC) => dispatch({ type: 'ADD_PLAYER', name, id, isNPC }), []);
+  const addPlayer = useCallback((name, id, isNPC, chips) => dispatch({ type: 'ADD_PLAYER', name, id, isNPC, chips }), []);
   const removePlayer = useCallback((idxOrId) => {
     if (typeof idxOrId === 'string') {
       dispatch({ type: 'REMOVE_PLAYER', id: idxOrId });
@@ -703,6 +832,7 @@ export function useBlackjack(isPassive = false) {
     ...state,
     dispatch,
     placeBet,
+    rememberBet,
     deal,
     hit,
     stand,
@@ -714,6 +844,8 @@ export function useBlackjack(isPassive = false) {
     newRound,
     reset,
     recharge,
+    noteBuyIn,
+    setPlayerIdentity,
     addPlayer,
     removePlayer,
     lastBet,

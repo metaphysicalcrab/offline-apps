@@ -399,6 +399,18 @@ input:focus {
   box-shadow: 0 0 0 2px var(--brass-soft);
 }
 
+/* Amount entry: the "$" and the number share one field, so the focus ring
+   belongs on the wrapper, not the bare input inside it. */
+.amount-field:focus-within {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 2px var(--brass-soft);
+}
+.amount-field input:focus,
+.amount-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* --- Keyframes ------------------------------------------------ */
 
 @keyframes flipIn {

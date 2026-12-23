@@ -1,5 +1,7 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { GAME_PHASE, BLACKJACK_ACTIONS, HAND_STATUS, BLACKJACK_RECHARGE_AMOUNT, HAPTIC_PATTERNS } from '../constants.js';
+import { HOST_PLAYER_ID } from '../game/room.js';
+import { MAX_ADD_FUNDS } from '../game/amounts.js';
 import { useBlackjack } from '../hooks/useBlackjack.js';
 import { useMultiplayer } from '../hooks/useMultiplayer.js';
 import { getOptimalAction, getActionExplanation } from '../game/blackjackStrategy.js';
@@ -24,10 +26,16 @@ function getSerializableState(game) {
     results: game.results,
     message: game.message,
     config: game.config,
+    insuranceDecided: game.insuranceDecided,
   };
 }
 
 const TURN_TIMEOUT_MS = 30000;
+// A player whose connection dropped gets a short clock so one locked phone
+// doesn't freeze the table for everyone else.
+const AWAY_TURN_TIMEOUT_MS = 5000;
+// How long the table waits on insurance answers before moving on.
+const INSURANCE_TIMEOUT_MS = 20000;
 
 const ACTION_LABELS = {
   hit: 'Hit', stand: 'Stand', double: 'Double', split: 'Split', surrender: 'Surrender',
@@ -63,9 +71,12 @@ function injectGameStyles() {
 export default function BlackjackGame({ themeStyles, audio, haptics, initialJoinCode = null }) {
   const multiplayer = useMultiplayer();
   const [isMultiplayer, setIsMultiplayer] = useState(false);
+  // Which seat is ours: the host assigns every guest a stable id that
+  // survives reconnects ('host' for the host itself).
+  const localPlayerId = isMultiplayer ? multiplayer.myPlayerId : null;
   // Guests are passive mirrors of the host's state — they must not run the
   // dealer/resolve timers locally.
-  const game = useBlackjack(isMultiplayer && !multiplayer.isHost);
+  const game = useBlackjack(isMultiplayer && !multiplayer.isHost, localPlayerId);
   const [hintMode, setHintMode] = useState('off'); // 'off' | 'before' | 'after'
   const [feedback, setFeedback] = useState(null);
   const optimalActionRef = useRef(null);
@@ -73,7 +84,6 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   const [showRules, setShowRules] = useState(false);
   const [showStrategy, setShowStrategy] = useState(false);
   const [inLobby, setInLobby] = useState(true);
-  const [localPlayerId, setLocalPlayerId] = useState(null);
   const [turnTimeLeft, setTurnTimeLeft] = useState(null);
   const [balancePulse, setBalancePulse] = useState(false);
 
@@ -95,6 +105,19 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   const isPlayerTurn = game.phase === GAME_PHASE.PLAYER_TURN;
   const isLocalPlayerTurn = isPlayerTurn && game.currentPlayerIndex === localPlayerIndex;
   const isHost = !isMultiplayer || multiplayer.isHost;
+  // Connected to the table but not dealt in yet (joined mid-hand).
+  const isSpectating = isMultiplayer && localPlayerIndex === -1;
+  // Seats nobody is playing right now: the connection dropped (the host keeps
+  // the seat warm), or the player left mid-hand and their cards are still out.
+  const awayIds = useMemo(() => {
+    if (!isMultiplayer || multiplayer.players.length === 0) return new Set();
+    const here = new Set(multiplayer.players.filter(p => p.connected !== false).map(p => p.id));
+    return new Set(game.players.filter(p => p.id && !p.isNPC && !here.has(p.id)).map(p => p.id));
+  }, [isMultiplayer, multiplayer.players, game.players]);
+  const currentPlayerIsAway = isPlayerTurn && awayIds.has(currentPlayer?.id);
+  // Host: last known stack per seat, so a guest who drops out and comes back
+  // later sits down with the chips they left with.
+  const chipMemoryRef = useRef(new Map());
 
   // --- Host: broadcast game state on changes ---
   useEffect(() => {
@@ -110,9 +133,20 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       const playerIndex = g.players.findIndex(p => p.id === peerId);
       if (playerIndex === -1) return;
 
-      // Betting phase: any player can bet
+      if (!action || typeof action.type !== 'string') return;
+
+      // Betting phase: any player can bet (0 clears the bet)
       if (action.type === 'PLACE_BET') {
+        if (g.phase !== GAME_PHASE.BETTING) return;
+        if (!Number.isInteger(action.amount) || action.amount < 0) return;
         g.placeBet(playerIndex, action.amount);
+        return;
+      }
+
+      // A guest topping up their own stack
+      if (action.type === 'RECHARGE') {
+        if (!Number.isInteger(action.amount) || action.amount < 1 || action.amount > MAX_ADD_FUNDS) return;
+        g.recharge(playerIndex, action.amount);
         return;
       }
 
@@ -121,12 +155,14 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
         return;
       }
       if (action.type === 'DECLINE_INSURANCE') {
-        g.declineInsurance();
+        g.declineInsurance(playerIndex);
         return;
       }
 
-      // Player turn: validate it's this player's turn
-      if (g.phase === GAME_PHASE.PLAYER_TURN && playerIndex !== g.currentPlayerIndex) return;
+      // Play actions: only on this player's own turn. (The reducer checks
+      // again against the state it actually applies to, which is what stops a
+      // tap that arrives late or twice.)
+      if (g.phase !== GAME_PHASE.PLAYER_TURN || playerIndex !== g.currentPlayerIndex) return;
       const hi = g.players[playerIndex].activeHandIndex;
 
       switch (action.type) {
@@ -143,19 +179,30 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   useEffect(() => {
     if (!isMultiplayer || !multiplayer.isHost || game.phase !== GAME_PHASE.BETTING) return;
 
-    // Add new remote players
-    for (const mp of multiplayer.players) {
-      if (!mp.isHost && !game.players.some(p => p.id === mp.id)) {
-        game.addPlayer(mp.name, mp.id);
-      }
-    }
-    // Remove disconnected players
+    // Remove players who left (or whose seat expired after a long absence)
+    // first, so a full table has room for whoever is taking their place.
     for (const gp of game.players) {
-      if (gp.id && gp.id !== 'host' && !multiplayer.players.some(mp => mp.id === gp.id)) {
+      if (gp.id && gp.id !== HOST_PLAYER_ID && !multiplayer.players.some(mp => mp.id === gp.id)) {
         game.removePlayer(gp.id);
       }
     }
+    // Seat players who are here and not yet dealt in (new arrivals, and
+    // anyone who was sat out while away), with the stack they left with.
+    for (const mp of multiplayer.players) {
+      if (mp.isHost || mp.connected === false) continue;
+      if (!game.players.some(p => p.id === mp.id)) {
+        game.addPlayer(mp.name, mp.id, false, chipMemoryRef.current.get(mp.id));
+      }
+    }
   }, [multiplayer.players, isMultiplayer, multiplayer.isHost, game.phase]);
+
+  // --- Host: remember every seat's stack between hands ---
+  useEffect(() => {
+    if (!isMultiplayer || !multiplayer.isHost || game.phase !== GAME_PHASE.BETTING) return;
+    for (const gp of game.players) {
+      if (gp.id && gp.id !== HOST_PLAYER_ID) chipMemoryRef.current.set(gp.id, gp.chips);
+    }
+  }, [game.players, game.phase, isMultiplayer, multiplayer.isHost]);
 
   // --- Guest: sync state from host ---
   useEffect(() => {
@@ -170,7 +217,8 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       return;
     }
 
-    setTurnTimeLeft(TURN_TIMEOUT_MS / 1000);
+    const limitMs = currentPlayerIsAway ? AWAY_TURN_TIMEOUT_MS : TURN_TIMEOUT_MS;
+    setTurnTimeLeft(limitMs / 1000);
     const interval = setInterval(() => {
       setTurnTimeLeft(prev => {
         if (prev === null || prev <= 1) return 0;
@@ -185,13 +233,15 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
         const hi = g.players[pi].activeHandIndex;
         g.stand(pi, hi);
       }
-    }, TURN_TIMEOUT_MS);
+    }, limitMs);
 
     return () => {
       clearInterval(interval);
       clearTimeout(timeout);
     };
-  }, [game.currentPlayerIndex, game.phase, isMultiplayer, multiplayer.isHost, isPlayerTurn]);
+    // The active hand is part of "whose turn": a split gives the same seat a
+    // second hand, and it needs its own clock or the table waits forever.
+  }, [game.currentPlayerIndex, currentPlayer?.activeHandIndex, game.phase, isMultiplayer, multiplayer.isHost, isPlayerTurn, currentPlayerIsAway]);
 
   // --- NPC auto-play during player turn ---
   useEffect(() => {
@@ -226,12 +276,21 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
     return () => clearTimeout(timer);
   }, [game.phase, game.currentPlayerIndex, game.players]);
 
-  // --- NPC auto-handle insurance (always decline) ---
+  // --- Multiplayer insurance (host): everyone answers for themselves, but
+  // the table doesn't wait forever — absent players decline immediately and
+  // slow ones when the clock runs out. (NPCs never insure; the reducer
+  // doesn't wait on them.)
   useEffect(() => {
-    if (game.phase !== GAME_PHASE.INSURANCE || !hasNPCs) return;
-    // Insurance is handled for all players at once; just let human decide
-    // NPCs don't need separate handling — the reducer applies to all
-  }, [game.phase, hasNPCs]);
+    if (!isMultiplayer || !multiplayer.isHost || game.phase !== GAME_PHASE.INSURANCE) return;
+    game.players.forEach((p, i) => {
+      if (awayIds.has(p.id) && !game.insuranceDecided?.includes(i)) game.declineInsurance(i);
+    });
+  }, [game.phase, game.insuranceDecided, awayIds, isMultiplayer, multiplayer.isHost]);
+  useEffect(() => {
+    if (!isMultiplayer || !multiplayer.isHost || game.phase !== GAME_PHASE.INSURANCE) return;
+    const timer = setTimeout(() => gameRef.current.declineInsurance(), INSURANCE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [game.phase, isMultiplayer, multiplayer.isHost]);
 
   // Auto-dismiss feedback after 3 seconds
   useEffect(() => {
@@ -351,6 +410,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
     if (isMultiplayer && !multiplayer.isHost) {
       multiplayer.sendAction({ type: 'PLACE_BET', amount });
+      game.rememberBet(amount);
       return;
     }
     game.placeBet(playerIndex, amount);
@@ -363,30 +423,42 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       return;
     }
     if (accept) game.takeInsurance(localPlayerIndex >= 0 ? localPlayerIndex : 0);
-    else game.declineInsurance();
+    // At a shared table a decline is only ours; solo it settles the offer.
+    else game.declineInsurance(isMultiplayer ? localPlayerIndex : undefined);
   }, [game, haptics, isMultiplayer, multiplayer, localPlayerIndex]);
 
   const handleDeal = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
+    if (isMultiplayer && multiplayer.isHost) {
+      // Sit out anyone who's away and hasn't bet — they're dealt back in
+      // (with their chips) once they return.
+      for (const p of game.players) {
+        if (awayIds.has(p.id) && !(p.hands[0]?.bet > 0)) game.removePlayer(p.id);
+      }
+    }
     game.deal();
     audio?.playFlip();
-  }, [game, audio, haptics]);
+  }, [game, audio, haptics, isMultiplayer, multiplayer.isHost, awayIds]);
 
   const handleNewRound = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
     game.newRound();
   }, [game, haptics]);
 
-  const handleRecharge = useCallback(() => {
-    // Recharge tops up the local human's stack. Only the host/solo player can
-    // mutate game state directly; guests sync from the host.
-    if (isMultiplayer && !multiplayer.isHost) return;
-    const idx = localPlayerIndex >= 0 ? localPlayerIndex : 0;
-    game.recharge(idx, BLACKJACK_RECHARGE_AMOUNT);
+  const handleRecharge = useCallback((amount = BLACKJACK_RECHARGE_AMOUNT) => {
+    // Recharge tops up the local human's stack. The host/solo player mutates
+    // game state directly; a guest asks the host, who owns the table's chips.
+    if (isMultiplayer && !multiplayer.isHost) {
+      if (localPlayerIndex < 0 || multiplayer.connectionStatus !== 'connected') return;
+      multiplayer.sendAction({ type: 'RECHARGE', amount });
+      game.noteBuyIn(amount);
+    } else {
+      game.recharge(localPlayerIndex >= 0 ? localPlayerIndex : 0, amount);
+    }
     setBalancePulse(true);
     audio?.playSuccess?.();
     haptics?.vibrate?.(HAPTIC_PATTERNS.success);
-  }, [game, localPlayerIndex, isMultiplayer, multiplayer.isHost, audio, haptics]);
+  }, [game, localPlayerIndex, isMultiplayer, multiplayer, audio, haptics]);
 
   // Clear the balance pulse once the animation has played.
   useEffect(() => {
@@ -397,7 +469,6 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
 
   const handleStartSolo = useCallback((npcNames = []) => {
     setIsMultiplayer(false);
-    setLocalPlayerId(null);
     for (const name of npcNames) {
       game.addPlayer(name, null, true);
     }
@@ -417,43 +488,30 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
     setIsMultiplayer(true);
 
     if (startAsHost) {
-      setLocalPlayerId('host');
-      // Tag player 0 as host
-      game.players[0].id = 'host';
-      // Add already-connected remote players
+      // Seat 0 is the host, under the name they gave the room (guests would
+      // otherwise see a stranger called "You"). The broadcast effect picks
+      // the new state up as soon as it lands.
+      const me = multiplayer.players.find(p => p.isHost);
+      game.setPlayerIdentity(0, HOST_PLAYER_ID, me?.name);
+      chipMemoryRef.current = new Map();
       multiplayer.players.forEach(p => {
-        if (!p.isHost) game.addPlayer(p.name, p.id);
+        if (!p.isHost && p.connected !== false) game.addPlayer(p.name, p.id);
       });
-      // Broadcast initial state to guests
-      setTimeout(() => {
-        multiplayer.broadcastGameState(getSerializableState(gameRef.current));
-      }, 100);
-    } else {
-      // Guest: localPlayerId is their peer connection id
-      // We'll find it from the game state once synced
-      setLocalPlayerId(null);
     }
 
     setInLobby(false);
   }, [game, multiplayer]);
 
-  // Guest: resolve localPlayerId from our actual peer ID
-  useEffect(() => {
-    if (!isMultiplayer || multiplayer.isHost || localPlayerId) return;
-    if (multiplayer.myPeerId) {
-      setLocalPlayerId(multiplayer.myPeerId);
-    }
-  }, [isMultiplayer, multiplayer.isHost, localPlayerId, multiplayer.myPeerId]);
+  const leaveTable = useCallback(() => {
+    game.reset();
+    multiplayer.leaveRoom();
+    setIsMultiplayer(false);
+    setInLobby(true);
+  }, [game, multiplayer]);
 
   const handleLeaveTable = useCallback(() => {
-    if (game.phase !== GAME_PHASE.BETTING || confirm('Leave the table?')) {
-      game.reset();
-      multiplayer.leaveRoom();
-      setIsMultiplayer(false);
-      setLocalPlayerId(null);
-      setInLobby(true);
-    }
-  }, [game, multiplayer]);
+    if (game.phase !== GAME_PHASE.BETTING || confirm('Leave the table?')) leaveTable();
+  }, [game.phase, leaveTable]);
 
   const showNewShoe = needsNewShoe(game.shoe, game.config.deckCount, game.config.cutCardPercent);
 
@@ -575,12 +633,13 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
               width: 8,
               height: 8,
               borderRadius: '50%',
-              background: multiplayer.isConnected ? 'var(--win)' : 'var(--loss)',
+              background: multiplayer.connectionStatus === 'connected' ? 'var(--win)'
+                : multiplayer.connectionStatus === 'reconnecting' ? 'var(--warn)' : 'var(--loss)',
             }} />
-            <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
-              {multiplayer.isConnected
+            <span style={{ ...themeStyles?.textMuted, fontSize: 11 }} role="status">
+              {multiplayer.connectionStatus === 'connected'
                 ? `Room: ${multiplayer.roomCode}`
-                : 'Disconnected'}
+                : multiplayer.connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Disconnected'}
             </span>
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
               {multiplayer.players.length} player{multiplayer.players.length !== 1 ? 's' : ''}
@@ -598,17 +657,34 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
         )}
 
         {/* Multiplayer error overlay */}
-        {isMultiplayer && multiplayer.error && !multiplayer.isConnected && (
-          <div style={styles.errorOverlay}>
+        {isMultiplayer && multiplayer.connectionStatus === 'disconnected' && (
+          <div style={styles.errorOverlay} role="alert">
             <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600, textAlign: 'center' }}>
-              {multiplayer.error}
+              {multiplayer.error || 'Disconnected from the table.'}
             </div>
-            <button
-              onClick={handleLeaveTable}
-              style={{ ...styles.insuranceBtn, ...themeStyles?.button, marginTop: 8 }}
-            >
-              Return to Lobby
-            </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              {multiplayer.canRetry && (
+                <button
+                  onClick={multiplayer.retry}
+                  style={{ ...styles.insuranceBtn, ...themeStyles?.buttonPrimary }}
+                >
+                  Try Again
+                </button>
+              )}
+              <button
+                onClick={leaveTable}
+                style={{ ...styles.insuranceBtn, ...themeStyles?.button }}
+              >
+                Return to Lobby
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Joined mid-hand: watching until the next deal */}
+        {isSpectating && multiplayer.connectionStatus !== 'disconnected' && (
+          <div style={{ ...themeStyles?.textMuted, fontSize: 12, textAlign: 'center', padding: '4px 0' }} role="status">
+            You’re in — you’ll be dealt in on the next hand.
           </div>
         )}
 
@@ -644,7 +720,14 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       {/* === MIDDLE ZONE — scrollable === */}
       <div ref={middleZoneRef} className="bj-middle" style={styles.middleZone}>
         {/* Insurance prompt */}
-        {game.phase === GAME_PHASE.INSURANCE && (
+        {game.phase === GAME_PHASE.INSURANCE && isMultiplayer
+          && (isSpectating || game.insuranceDecided?.includes(localPlayerIndex)) && (
+          <div style={{ ...themeStyles?.textMuted, fontSize: 13, textAlign: 'center', padding: 12 }} role="status">
+            Dealer shows an Ace — waiting on insurance decisions…
+          </div>
+        )}
+        {game.phase === GAME_PHASE.INSURANCE
+          && !(isMultiplayer && (isSpectating || game.insuranceDecided?.includes(localPlayerIndex))) && (
           <div style={styles.insurancePrompt}>
             <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600, textAlign: 'center' }}>
               Dealer shows Ace — Insurance?
@@ -686,6 +769,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
                   {player.name}
                   {pi === localPlayerIndex && (hasNPCs || isMultiplayer) && player.name !== 'You' ? ' (You)' : ''}
                   {player.isNPC && <span style={{ fontSize: 10, opacity: 0.5 }}> NPC</span>}
+                  {awayIds.has(player.id) && <span style={{ fontSize: 10, opacity: 0.6 }}> · away</span>}
                 </span>
                 <span style={{ ...themeStyles?.textAccent, fontSize: 11 }}>${player.chips}</span>
               </div>
@@ -702,6 +786,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
                   {player.name}
                   {pi === localPlayerIndex && (hasNPCs || isMultiplayer) && player.name !== 'You' ? ' (You)' : ''}
                   {player.isNPC && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.5 }}>NPC</span>}
+                  {awayIds.has(player.id) && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.6 }}>· away</span>}
                   {player.hands.length > 1 ? ` — Hand ${player.activeHandIndex + 1}/${player.hands.length}` : ''}
                   {(isMultiplayer || player.isNPC) && <span style={{ marginLeft: 6, fontSize: 11, opacity: 0.6 }}>${player.chips}</span>}
                 </div>
@@ -753,7 +838,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       {/* === BOTTOM ZONE — pinned === */}
       <div className="bj-bottom" style={styles.bottomZone}>
         {/* Betting phase */}
-        {game.phase === GAME_PHASE.BETTING && (
+        {game.phase === GAME_PHASE.BETTING && !isSpectating && (
           <BlackjackBetting
             players={game.players}
             onPlaceBet={handlePlaceBet}
@@ -761,8 +846,9 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
             lastBet={game.lastBet}
             localPlayerIndex={localPlayerIndex >= 0 ? localPlayerIndex : 0}
             isHost={isHost}
+            awayIds={awayIds}
             onRecharge={handleRecharge}
-            canRecharge={isHost}
+            canRecharge
             rechargeAmount={BLACKJACK_RECHARGE_AMOUNT}
             balancePulse={balancePulse}
             themeStyles={themeStyles}
@@ -793,7 +879,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
             showNewShoe={showNewShoe}
             localChips={localPlayer?.chips ?? 0}
             onRecharge={handleRecharge}
-            canRecharge={isHost}
+            canRecharge={!isSpectating}
             rechargeAmount={BLACKJACK_RECHARGE_AMOUNT}
             themeStyles={themeStyles}
           />

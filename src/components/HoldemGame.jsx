@@ -2,21 +2,30 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   HOLDEM_PHASES, HOLDEM_ACTIONS,
   createHoldemGame, startHand, nextHand, getLegalActions, applyAction,
+  seatPlayer, unseatPlayer, addChips,
 } from '../game/holdem.js';
+import { HOST_PLAYER_ID, MAX_PLAYERS } from '../game/room.js';
+import { MAX_ADD_FUNDS, isValidAmount } from '../game/amounts.js';
 import { getHoldemNPCAction, NPC_PERSONALITIES } from '../game/holdemNpc.js';
 import { getRandomNPCName } from '../game/npcPlayer.js';
 import { useMultiplayer } from '../hooks/useMultiplayer.js';
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
 import { STORAGE_KEYS, HAPTIC_PATTERNS } from '../constants.js';
 import CardGlyph from './CardGlyph.jsx';
+import AmountDialog from './AmountDialog.jsx';
+import AddFundsButton from './AddFundsButton.jsx';
 
 const SMALL_BLIND = 5;
 const BIG_BLIND = 10;
 const STARTING_CHIPS = 1000;
+// How long a dropped player's seat waits before it checks/folds for them.
+const AWAY_ACTION_DELAY_MS = 5000;
 const BETTING_PHASES = [
   HOLDEM_PHASES.PREFLOP, HOLDEM_PHASES.FLOP, HOLDEM_PHASES.TURN, HOLDEM_PHASES.RIVER,
 ];
+const BETWEEN_HANDS = [HOLDEM_PHASES.WAITING, HOLDEM_PHASES.HAND_OVER];
 const PHASE_LABELS = {
+  [HOLDEM_PHASES.WAITING]: 'Between hands',
   [HOLDEM_PHASES.PREFLOP]: 'Pre-flop',
   [HOLDEM_PHASES.FLOP]: 'Flop',
   [HOLDEM_PHASES.TURN]: 'Turn',
@@ -26,11 +35,12 @@ const PHASE_LABELS = {
 
 const pickPersonality = () => NPC_PERSONALITIES[Math.floor(Math.random() * NPC_PERSONALITIES.length)];
 
-function Seat({ player, isCurrent, isButton, isLocal, showCards, result, themeStyles }) {
+function Seat({ player, isCurrent, isButton, isLocal, isAway, showCards, result, themeStyles }) {
   const status = player.folded ? 'Folded'
     : player.sittingOut ? 'Out'
       : player.allIn ? 'All-in'
-        : null;
+        : isAway ? 'Away'
+          : null;
   return (
     <div style={{
       ...seatStyles.seat,
@@ -87,13 +97,16 @@ function Seat({ player, isCurrent, isButton, isLocal, showCards, result, themeSt
 export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCode = null }) {
   const multiplayer = useMultiplayer('HE');
   const [savedChips, setSavedChips] = useLocalStorage(STORAGE_KEYS.HOLDEM_CHIPS, STARTING_CHIPS);
-  const [screen, setScreen] = useState(initialJoinCode ? 'join' : 'menu'); // menu | solo | create | join | room | table
+  // A reload while seated at a table lands on the join screen mid-rejoin.
+  const resuming = multiplayer.savedSession;
+  const [screen, setScreen] = useState(initialJoinCode || resuming ? 'join' : 'menu'); // menu | solo | create | join | room | table
   const [isMultiplayer, setIsMultiplayer] = useState(false);
   const [localId, setLocalId] = useState('you');
   const [game, setGame] = useState(null);
   const [npcCount, setNpcCount] = useState(2);
-  const [playerName, setPlayerName] = useState('');
-  const [joinCode, setJoinCode] = useState(initialJoinCode || '');
+  const [playerName, setPlayerName] = useState(resuming?.name || '');
+  const [joinCode, setJoinCode] = useState(initialJoinCode || resuming?.code || '');
+  const [typingSize, setTypingSize] = useState(false);
   const [copied, setCopied] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState(null);
 
@@ -101,22 +114,30 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   gameRef.current = game;
 
   const isHost = !isMultiplayer || multiplayer.isHost;
-  const guestId = isMultiplayer && !multiplayer.isHost ? multiplayer.myPeerId : null;
+  const guestId = isMultiplayer && !multiplayer.isHost ? multiplayer.myPlayerId : null;
   const effectiveLocalId = guestId || localId;
+  // Host: last known stack per seat, so a guest who is sat out while away
+  // comes back with the chips they left with.
+  const chipMemoryRef = useRef(new Map());
+  // Is this seat's player unreachable right now (dropped, or gone)?
+  const isAbsent = useCallback((playerId) => {
+    if (playerId === HOST_PLAYER_ID) return false;
+    const entry = multiplayer.players.find((p) => p.id === playerId);
+    return !entry || entry.connected === false;
+  }, [multiplayer.players]);
 
   // --- Room state routing -------------------------------------------------
   useEffect(() => {
-    if (multiplayer.isConnected && multiplayer.roomCode && screen !== 'table') setScreen('room');
-  }, [multiplayer.isConnected, multiplayer.roomCode]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (multiplayer.inRoom && multiplayer.roomCode && screen !== 'table') setScreen('room');
+  }, [multiplayer.inRoom, multiplayer.roomCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Guest: any synced state puts us at the table.
   useEffect(() => {
-    if (isMultiplayerRefSafe() && !multiplayer.isHost && multiplayer.gameState) {
+    if (!multiplayer.isHost && multiplayer.gameState) {
       setGame(multiplayer.gameState);
       setScreen('table');
     }
-    function isMultiplayerRefSafe() { return multiplayer.isConnected || multiplayer.gameState; }
-  }, [multiplayer.gameState, multiplayer.isHost, multiplayer.isConnected]);
+  }, [multiplayer.gameState, multiplayer.isHost]);
 
   // Host: broadcast every engine-state change.
   useEffect(() => {
@@ -127,10 +148,18 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   // Host: apply guest actions when it's actually that guest's turn.
   useEffect(() => {
     if (!isMultiplayer || !multiplayer.isHost) return;
-    multiplayer.setOnAction((action, peerId) => {
+    multiplayer.setOnAction((action, playerId) => {
       const g = gameRef.current;
-      if (!g || action.type !== 'HOLDEM_ACTION') return;
-      if (g.currentIndex < 0 || g.players[g.currentIndex].id !== peerId) return;
+      if (!g || !action) return;
+      if (action.type === 'HOLDEM_RECHARGE') {
+        // A guest topping up their own stack — between hands only.
+        if (!BETWEEN_HANDS.includes(g.phase) || !isValidAmount(action.amount, { min: 1, max: MAX_ADD_FUNDS })) return;
+        // Functional update: two top-ups landing together must both count.
+        setGame((cur) => (cur ? addChips(cur, playerId, action.amount) : cur));
+        return;
+      }
+      if (action.type !== 'HOLDEM_ACTION') return;
+      if (g.currentIndex < 0 || g.players[g.currentIndex].id !== playerId) return;
       try {
         setGame(applyAction(g, action.action));
       } catch { /* stale/illegal guest action — drop it */ }
@@ -139,7 +168,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
 
   // --- QR for the host's room --------------------------------------------
   useEffect(() => {
-    if (!(multiplayer.isConnected && multiplayer.isHost && multiplayer.roomCode)) {
+    if (!(multiplayer.inRoom && multiplayer.isHost && multiplayer.roomCode)) {
       setQrDataUrl(null);
       return;
     }
@@ -153,7 +182,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
       setQrDataUrl(qr.createDataURL(5, 4));
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [multiplayer.isConnected, multiplayer.isHost, multiplayer.roomCode]);
+  }, [multiplayer.inRoom, multiplayer.isHost, multiplayer.roomCode]);
 
   // --- NPC autoplay (authoritative side only) ------------------------------
   useEffect(() => {
@@ -173,6 +202,29 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
     }, 900 + Math.random() * 800);
     return () => clearTimeout(timer);
   }, [game, isHost]);
+
+  // --- Host: keep the table moving when a player has dropped --------------
+  // Their seat checks when it can and folds when it can't, after a short
+  // grace, so one locked phone doesn't freeze everyone else.
+  const currentActorId = game && game.currentIndex >= 0 ? game.players[game.currentIndex]?.id : null;
+  const currentActorAbsent = Boolean(
+    isMultiplayer && multiplayer.isHost && currentActorId
+    && !game.players[game.currentIndex].isNPC && isAbsent(currentActorId),
+  );
+  useEffect(() => {
+    if (!currentActorAbsent || !game || !BETTING_PHASES.includes(game.phase)) return;
+    const snapshotIndex = game.currentIndex;
+    const snapshotPhase = game.phase;
+    const timer = setTimeout(() => {
+      const cur = gameRef.current;
+      if (!cur || cur.currentIndex !== snapshotIndex || cur.phase !== snapshotPhase) return;
+      const canCheck = getLegalActions(cur).some((a) => a.type === HOLDEM_ACTIONS.CHECK);
+      try {
+        setGame(applyAction(cur, { type: canCheck ? HOLDEM_ACTIONS.CHECK : HOLDEM_ACTIONS.FOLD }));
+      } catch { /* raced a real action — nothing to do */ }
+    }, AWAY_ACTION_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [currentActorAbsent, game?.currentIndex, game?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- Persist the solo bankroll at hand end ------------------------------
   useEffect(() => {
@@ -216,18 +268,18 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
 
   const handleStartMultiplayer = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
-    const players = multiplayer.players.map((p) => ({
-      id: p.isHost ? 'host' : p.id,
-      name: p.name,
-      chips: STARTING_CHIPS,
-    }));
+    const players = multiplayer.players
+      .filter((p) => p.connected !== false)
+      .slice(0, MAX_PLAYERS)
+      .map((p) => ({ id: p.id, name: p.name, chips: STARTING_CHIPS }));
     if (players.length < 2) return;
+    chipMemoryRef.current = new Map();
     const g = createHoldemGame({
       players, smallBlind: SMALL_BLIND, bigBlind: BIG_BLIND,
       buttonIndex: Math.floor(Math.random() * players.length),
     });
     setIsMultiplayer(true);
-    setLocalId('host');
+    setLocalId(HOST_PLAYER_ID);
     setGame(startHand(g));
     setScreen('table');
     audio?.playShuffle?.();
@@ -253,7 +305,24 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
 
   const handleNextHand = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
-    let g = nextHand(gameRef.current);
+    const current = gameRef.current;
+    let g = current.phase === HOLDEM_PHASES.WAITING ? current : nextHand(current);
+    if (isMultiplayer && multiplayer.isHost) {
+      // Reseat between hands: sit out anyone who's away or gone (keeping
+      // their stack on file) and deal in everyone who's here.
+      for (const p of g.players) {
+        if (p.id !== HOST_PLAYER_ID) chipMemoryRef.current.set(p.id, p.chips);
+      }
+      for (const p of [...g.players]) {
+        if (isAbsent(p.id)) g = unseatPlayer(g, p.id);
+      }
+      for (const mp of multiplayer.players) {
+        if (mp.isHost || mp.connected === false) continue;
+        g = seatPlayer(g, {
+          id: mp.id, name: mp.name, chips: chipMemoryRef.current.get(mp.id) ?? STARTING_CHIPS,
+        });
+      }
+    }
     // NPCs quietly rebuy; the human uses the recharge button instead.
     g = {
       ...g,
@@ -262,35 +331,44 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
       )),
     };
     if (g.players.filter((p) => p.chips > 0).length < 2) {
+      // Not enough players to deal — the table idles until someone returns
+      // or adds chips.
       setGame(g);
       return;
     }
     setGame(startHand(g));
     audio?.playShuffle?.();
-  }, [audio, haptics]);
+  }, [audio, haptics, isMultiplayer, multiplayer.isHost, multiplayer.players, isAbsent]);
 
-  const handleRecharge = useCallback(() => {
+  const handleRecharge = useCallback((amount = STARTING_CHIPS) => {
+    const g = gameRef.current;
+    if (!g || !BETWEEN_HANDS.includes(g.phase)) return;
+    if (isMultiplayer && !multiplayer.isHost) {
+      // The host owns the table's chips — ask it.
+      if (multiplayer.connectionStatus !== 'connected') return;
+      multiplayer.sendAction({ type: 'HOLDEM_RECHARGE', amount });
+    } else {
+      setGame((cur) => (cur ? addChips(cur, effectiveLocalId, amount) : cur));
+    }
     haptics?.vibrate?.(HAPTIC_PATTERNS.success);
     audio?.playSuccess?.();
-    const g = gameRef.current;
-    if (!g) return;
-    setGame({
-      ...g,
-      players: g.players.map((p) => (
-        p.id === effectiveLocalId ? { ...p, chips: p.chips + STARTING_CHIPS, sittingOut: false } : p
-      )),
-    });
-  }, [audio, haptics, effectiveLocalId]);
+  }, [audio, haptics, effectiveLocalId, isMultiplayer, multiplayer]);
 
-  const handleLeave = useCallback(() => {
-    if (game && BETTING_PHASES.includes(game.phase) && !confirm('Leave the table?')) return;
-    const me = game?.players.find((p) => p.id === effectiveLocalId);
+  const leaveTable = useCallback(() => {
+    const me = gameRef.current?.players.find((p) => p.id === effectiveLocalId);
     if (!isMultiplayer && me) setSavedChips(me.chips);
     multiplayer.leaveRoom();
     setGame(null);
     setIsMultiplayer(false);
     setScreen('menu');
-  }, [game, isMultiplayer, multiplayer, effectiveLocalId, setSavedChips]);
+  }, [isMultiplayer, multiplayer, effectiveLocalId, setSavedChips]);
+
+  const handleLeave = useCallback(() => {
+    if (game && BETTING_PHASES.includes(game.phase) && !confirm('Leave the table?')) return;
+    leaveTable();
+  }, [game, leaveTable]);
+
+  const presentCount = multiplayer.players.filter((p) => p.connected !== false).length;
 
   // --- Screens -------------------------------------------------------------
   if (screen === 'menu') {
@@ -394,14 +472,18 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
             <input
               type="text"
               placeholder="Room code (e.g. HE-A3K9)"
+              aria-label="Room code"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
               style={{ ...themeStyles?.input, width: '100%', letterSpacing: 2, textAlign: 'center' }}
-              maxLength={7}
+              maxLength={9}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
             />
           )}
           {multiplayer.error && (
-            <div style={styles.errorMsg}>{multiplayer.error}</div>
+            <div style={styles.errorMsg} role="alert">{multiplayer.error}</div>
           )}
           <div style={{ display: 'flex', gap: 8 }}>
             <button
@@ -430,6 +512,29 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
     );
   }
 
+  // Lost the table for good (removed, host closed it, or reconnecting gave up)
+  if (multiplayer.inRoom && multiplayer.connectionStatus === 'disconnected' && screen !== 'table') {
+    return (
+      <div style={styles.centerWrap}>
+        <div style={styles.menuCard}>
+          <div style={styles.errorMsg} role="alert">
+            {multiplayer.error || 'Disconnected from the table.'}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {multiplayer.canRetry && (
+              <button onClick={multiplayer.retry} style={{ ...styles.actionBtn, ...themeStyles?.buttonPrimary, flex: 1 }}>
+                Try Again
+              </button>
+            )}
+            <button onClick={leaveTable} style={{ ...styles.actionBtn, ...themeStyles?.button, flex: 1 }}>
+              Back
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (screen === 'room') {
     return (
       <div style={styles.centerWrap}>
@@ -437,6 +542,16 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
           <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600, textAlign: 'center' }}>
             {multiplayer.isHost ? 'Your Table' : 'Joined Table'}
           </div>
+          {multiplayer.connectionStatus === 'reconnecting' && (
+            <div style={{ ...themeStyles?.textMuted, fontSize: 12, textAlign: 'center' }} role="status">
+              Reconnecting to the host…
+            </div>
+          )}
+          {multiplayer.isHost && !multiplayer.signalingUp && (
+            <div style={{ ...themeStyles?.textMuted, fontSize: 12, textAlign: 'center' }} role="status">
+              Reconnecting to the server — new players can join again in a moment.
+            </div>
+          )}
           <button
             type="button"
             style={styles.codeBtn}
@@ -461,12 +576,26 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
-              Players ({multiplayer.players.length}/6)
+              Players ({multiplayer.players.length}/{MAX_PLAYERS})
             </span>
-            {multiplayer.players.map((p, i) => (
-              <div key={i} style={{ ...styles.playerBadge, ...themeStyles?.playerBadge }}>
+            {multiplayer.players.map((p) => (
+              <div
+                key={p.id}
+                style={{ ...styles.playerBadge, ...themeStyles?.playerBadge, opacity: p.connected === false ? 0.55 : 1 }}
+              >
                 <span>{p.name}</span>
                 {p.isHost && <span style={{ fontSize: 10, opacity: 0.6 }}>(Host)</span>}
+                {p.id === multiplayer.myPlayerId && !p.isHost && <span style={{ fontSize: 10, opacity: 0.6 }}>(You)</span>}
+                {p.connected === false && <span style={{ fontSize: 10, opacity: 0.8 }}>reconnecting…</span>}
+                {multiplayer.isHost && !p.isHost && (
+                  <button
+                    onClick={() => multiplayer.kickPlayer(p.id)}
+                    style={styles.kickBtn}
+                    aria-label={`Remove ${p.name}`}
+                  >
+                    ×
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -474,22 +603,22 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
             {multiplayer.isHost ? (
               <button
                 onClick={handleStartMultiplayer}
-                disabled={multiplayer.players.length < 2}
+                disabled={presentCount < 2}
                 style={{
                   ...styles.actionBtn,
                   ...themeStyles?.buttonPrimary,
                   flex: 1,
-                  opacity: multiplayer.players.length < 2 ? 0.4 : 1,
+                  opacity: presentCount < 2 ? 0.4 : 1,
                 }}
               >
-                {multiplayer.players.length < 2 ? 'Waiting for players...' : 'Start Game'}
+                {presentCount < 2 ? 'Waiting for players...' : 'Start Game'}
               </button>
             ) : (
               <div style={{ ...themeStyles?.textMuted, fontSize: 13, textAlign: 'center', flex: 1, padding: '12px 0' }}>
                 Waiting for host to start...
               </div>
             )}
-            <button onClick={handleLeave} style={{ ...styles.actionBtn, ...themeStyles?.buttonDanger }}>
+            <button onClick={leaveTable} style={{ ...styles.actionBtn, ...themeStyles?.buttonDanger }}>
               Leave
             </button>
           </div>
@@ -506,6 +635,14 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   const isMyTurn = game.currentIndex === myIndex && BETTING_PHASES.includes(game.phase);
   const legal = isMyTurn ? getLegalActions(game) : [];
   const handOver = game.phase === HOLDEM_PHASES.HAND_OVER;
+  const betweenHands = BETWEEN_HANDS.includes(game.phase);
+  // In a room the next hand reseats from who's actually here, so a guest who
+  // was sat out while away (leaving the host alone at the table) can be dealt
+  // back in as soon as they return.
+  const canDeal = isMultiplayer
+    ? multiplayer.players.filter((p) => p.connected !== false).length >= 2
+    : game.players.length >= 2;
+  const linkStatus = isMultiplayer ? multiplayer.connectionStatus : 'connected';
   const showAll = handOver && game.results?.perPlayer.some((r) => r.handName);
   const currentActor = game.currentIndex >= 0 ? game.players[game.currentIndex] : null;
   const resultFor = (i) => (handOver ? game.results?.perPlayer.find((r) => r.index === i) : null);
@@ -540,7 +677,9 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
             ‹ Lobby
           </button>
           <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
-            {PHASE_LABELS[game.phase] || ''}
+            {linkStatus === 'reconnecting' ? 'Reconnecting…'
+              : linkStatus === 'disconnected' ? 'Disconnected'
+                : PHASE_LABELS[game.phase] || ''}
             {isMultiplayer && multiplayer.roomCode ? ` · ${multiplayer.roomCode}` : ''}
           </span>
           <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
@@ -556,6 +695,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 isCurrent={i === game.currentIndex}
                 isButton={i === game.buttonIndex}
                 isLocal={false}
+                isAway={isMultiplayer && !p.isNPC && isAbsent(p.id)}
                 showCards={showAll && !p.folded}
                 result={resultFor(i)}
                 themeStyles={themeStyles}
@@ -578,8 +718,29 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
               : <div key={`b-${i}`} style={styles.boardSlot} />
           ))}
         </div>
+        {linkStatus === 'disconnected' && (
+          <div style={styles.lostBox} role="alert">
+            <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600, textAlign: 'center' }}>
+              {multiplayer.error || 'Disconnected from the table.'}
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+              {multiplayer.canRetry && (
+                <button onClick={multiplayer.retry} style={{ ...styles.actionBtn, ...themeStyles?.buttonPrimary }}>
+                  Try Again
+                </button>
+              )}
+              <button onClick={leaveTable} style={{ ...styles.actionBtn, ...themeStyles?.button }}>
+                Return to Lobby
+              </button>
+            </div>
+          </div>
+        )}
         <div style={styles.messageArea} aria-live="polite">
-          {handOver && game.results ? (
+          {isMultiplayer && !me && linkStatus !== 'disconnected' ? (
+            <span style={{ ...themeStyles?.textMuted, fontSize: 13 }}>
+              You’re in — you’ll be dealt in on the next hand.
+            </span>
+          ) : handOver && game.results ? (
             <div style={{ textAlign: 'center', animation: 'slideUp 0.25s ease-out' }}>
               <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold)' }}>
                 {(() => {
@@ -597,6 +758,12 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 </div>
               )}
             </div>
+          ) : game.phase === HOLDEM_PHASES.WAITING ? (
+            <span style={{ ...themeStyles?.textMuted, fontSize: 13 }}>
+              {game.players.filter((p) => p.chips > 0).length < 2
+                ? 'Waiting for another player with chips…'
+                : 'Ready for the next hand.'}
+            </span>
           ) : currentActor && !isMyTurn ? (
             <span style={{ ...themeStyles?.textMuted, fontSize: 13 }}>
               {currentActor.name} is thinking...
@@ -639,16 +806,23 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
           </div>
         )}
 
-        {handOver ? (
+        {betweenHands ? (
           <div style={styles.actionsRow}>
-            {me && me.chips === 0 && (
-              <button onClick={handleRecharge} style={{ ...styles.actionBtn, ...themeStyles?.button }}>
-                ＋ Add ${STARTING_CHIPS}
-              </button>
+            {me && (
+              <AddFundsButton
+                onAdd={handleRecharge}
+                defaultAmount={STARTING_CHIPS}
+                style={{ ...styles.actionBtn, ...(me.chips === 0 ? themeStyles?.buttonPrimary : themeStyles?.button) }}
+                themeStyles={themeStyles}
+              />
             )}
             {isHost ? (
-              <button onClick={handleNextHand} style={{ ...styles.actionBtn, ...themeStyles?.buttonPrimary, flex: 1, maxWidth: 260 }}>
-                Next Hand
+              <button
+                onClick={handleNextHand}
+                disabled={!canDeal}
+                style={{ ...styles.actionBtn, ...themeStyles?.buttonPrimary, flex: 1, maxWidth: 260, opacity: canDeal ? 1 : 0.4 }}
+              >
+                {!canDeal ? 'Waiting for players…' : handOver ? 'Next Hand' : 'Deal'}
               </button>
             ) : (
               <span style={{ ...themeStyles?.textMuted, fontSize: 13, padding: '12px 0' }}>
@@ -687,7 +861,30 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                     {t.label} <span className="display-num" style={{ color: 'var(--brass-bright)' }}>${t.total}</span>
                   </button>
                 ))}
+                {sizeEntry.max > sizeEntry.min && (
+                  <button
+                    onClick={() => setTypingSize(true)}
+                    style={{ ...styles.sizeBtn, ...themeStyles?.button }}
+                    aria-haspopup="dialog"
+                    aria-label={betEntry ? 'Type a custom bet' : 'Type a custom raise'}
+                  >
+                    Custom
+                  </button>
+                )}
               </div>
+            )}
+            {typingSize && sizeEntry && (
+              <AmountDialog
+                title={betEntry ? 'Your bet' : 'Raise to'}
+                hint={`Between $${sizeEntry.min.toLocaleString('en-US')} and $${sizeEntry.max.toLocaleString('en-US')}.`}
+                min={sizeEntry.min}
+                max={sizeEntry.max}
+                presets={sizePresets.map((t) => ({ label: `${t.label} · $${t.total}`, value: t.total }))}
+                confirmLabel={betEntry ? 'Bet' : 'Raise to'}
+                onConfirm={(amount) => act({ type: (betEntry ? HOLDEM_ACTIONS.BET : HOLDEM_ACTIONS.RAISE), amount })}
+                onClose={() => setTypingSize(false)}
+                themeStyles={themeStyles}
+              />
             )}
           </>
         ) : (
@@ -906,6 +1103,25 @@ const styles = {
     borderRadius: 8,
     border: '2px dashed var(--line-strong)',
     background: 'var(--surface)',
+  },
+  kickBtn: {
+    background: 'none',
+    border: 'none',
+    fontSize: 18,
+    cursor: 'pointer',
+    opacity: 0.5,
+    marginLeft: 'auto',
+    color: 'inherit',
+  },
+  lostBox: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 10,
+    padding: '14px 16px',
+    margin: '0 12px',
+    borderRadius: 12,
+    background: 'var(--danger-bg)',
+    border: '1px solid var(--danger-line)',
   },
   messageArea: {
     minHeight: 40,

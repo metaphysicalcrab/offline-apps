@@ -3,7 +3,10 @@ import { createShoe, needsNewShoe } from '../game/blackjack.js';
 import { BACCARAT_BETS, playRound, resolveBet } from '../game/baccarat.js';
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
 import { STORAGE_KEYS, CHIP_DENOMINATIONS, HAPTIC_PATTERNS } from '../constants.js';
+import { MAX_ADD_FUNDS, isValidAmount, betPresets } from '../game/amounts.js';
 import CardGlyph from './CardGlyph.jsx';
+import AmountDialog from './AmountDialog.jsx';
+import AddFundsButton from './AddFundsButton.jsx';
 
 const DECKS = 8;
 const CUT_PERCENT = 0.8;
@@ -32,6 +35,7 @@ export default function BaccaratGame({ themeStyles, audio, haptics }) {
   const [round, setRound] = useState(null); // playRound result
   const [returned, setReturned] = useState(0);
   const [phase, setPhase] = useState('betting'); // 'betting' | 'result'
+  const [showChipDialog, setShowChipDialog] = useState(false);
 
   const totalBet = bets.player + bets.banker + bets.tie;
 
@@ -94,11 +98,15 @@ export default function BaccaratGame({ themeStyles, audio, haptics }) {
     setPhase('betting');
   }, [lastBets, chips, haptics]);
 
-  const handleRecharge = useCallback(() => {
+  const handleRecharge = useCallback((amount) => {
+    if (!isValidAmount(amount, { max: MAX_ADD_FUNDS })) return;
     haptics?.vibrate?.(HAPTIC_PATTERNS.success);
     audio?.playSuccess?.();
-    setChips((c) => c + STARTING_CHIPS);
+    setChips((c) => c + amount);
   }, [audio, haptics, setChips]);
+
+  const isCustomChip = !CHIP_DENOMINATIONS.includes(chipValue);
+  const roomToBet = chips - totalBet;
 
   const net = phase === 'result' ? returned - totalBet : 0;
   const isBroke = chips <= 0;
@@ -226,7 +234,36 @@ export default function BaccaratGame({ themeStyles, audio, haptics }) {
                   ${v}
                 </button>
               ))}
+              <button
+                onClick={() => { haptics?.vibrate?.(HAPTIC_PATTERNS.tap); setShowChipDialog(true); }}
+                disabled={roomToBet < 1}
+                style={{
+                  ...styles.chipPick,
+                  ...themeStyles?.button,
+                  ...(isCustomChip ? styles.chipPickActive : {}),
+                  opacity: roomToBet < 1 ? 0.4 : 1,
+                }}
+                aria-pressed={isCustomChip}
+                aria-haspopup="dialog"
+                aria-label={isCustomChip ? `Custom chip: $${chipValue}. Type another amount` : 'Type a custom chip amount'}
+              >
+                {isCustomChip ? `$${chipValue}` : 'Custom'}
+              </button>
             </div>
+            {showChipDialog && (
+              <AmountDialog
+                title="Chip amount"
+                hint="Each tap on a spot adds this much."
+                initialValue={isCustomChip ? Math.min(chipValue, roomToBet) : null}
+                min={1}
+                max={roomToBet}
+                presets={betPresets(roomToBet)}
+                confirmLabel="Use"
+                onConfirm={setChipValue}
+                onClose={() => setShowChipDialog(false)}
+                themeStyles={themeStyles}
+              />
+            )}
 
             <div style={styles.actionsRow}>
               {totalBet > 0 && (
@@ -235,9 +272,12 @@ export default function BaccaratGame({ themeStyles, audio, haptics }) {
                 </button>
               )}
               {isBroke && totalBet === 0 ? (
-                <button onClick={handleRecharge} style={{ ...styles.dealBtn, ...themeStyles?.buttonPrimary }}>
-                  ＋ Add ${STARTING_CHIPS}
-                </button>
+                <AddFundsButton
+                  onAdd={handleRecharge}
+                  defaultAmount={STARTING_CHIPS}
+                  style={{ ...styles.dealBtn, ...themeStyles?.buttonPrimary }}
+                  themeStyles={themeStyles}
+                />
               ) : (
                 <button
                   onClick={handleDeal}

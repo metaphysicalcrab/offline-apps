@@ -1,4 +1,5 @@
 import React from 'react';
+import AddFundsButton from './AddFundsButton.jsx';
 
 export default function BlackjackResults({
   results,
@@ -61,12 +62,12 @@ export default function BlackjackResults({
 
       <div style={styles.actions}>
         {isBroke && onRecharge && (
-          <button
-            onClick={onRecharge}
+          <AddFundsButton
+            onAdd={onRecharge}
+            defaultAmount={rechargeAmount}
             style={{ ...styles.btn, ...themeStyles?.buttonPrimary }}
-          >
-            ＋ Add ${rechargeAmount}
-          </button>
+            themeStyles={themeStyles}
+          />
         )}
         {onNewRound ? (
           <button

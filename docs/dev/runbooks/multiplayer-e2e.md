@@ -1,0 +1,59 @@
+---
+title: Run the multiplayer end-to-end suite
+updated: 2026-12-23
+tags: [testing, e2e, multiplayer]
+related: [../decisions/2026-12-23-multiplayer-e2e-local-peerserver.md, ../learnings/2026-12-23-testing-webrtc-in-headless-containers.md, ../features/multiplayer-rooms.md]
+---
+
+## When to use
+
+Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/room.js`, or the multiplayer wiring in `BlackjackGame.jsx` / `BlackjackLobby.jsx` / `HoldemGame.jsx`.
+
+## Prerequisites
+
+- `npm install`
+- A Chromium for Playwright: `npx playwright install chromium` (once per machine).
+- No internet needed. Nothing else may be required to listen on fixed ports — the suite picks free ones.
+
+## Steps
+
+1. **Everything:** `npm run test:e2e` — builds, then runs all scenarios (~4 minutes; several wait out real timeouts). Exit code 0 means every scenario passed.
+2. **A subset** (uses the existing `dist/`, so `npm run build` first if the source changed): `node e2e/multiplayer.e2e.mjs BJ2 BJ7 HE2`
+3. Read the summary at the end: one `PASS`/`FAIL` line per scenario, failed checks listed underneath, with the page text (and WebRTC link states for join failures) captured at the moment of failure.
+
+## What the scenarios cover
+
+| ID | Covers |
+|---|---|
+| BJ1 | Three devices, two full rounds, bets/balances/stats in sync |
+| BJ2 | Host's broker socket drops — new players can still join |
+| BJ3 | Late join at betting and mid-hand |
+| BJ4 | Guest reload keeps seat and chips |
+| BJ5 | Wrong / malformed / sloppy room codes |
+| BJ6 | Guest's game link dies and heals |
+| BJ7 | Guest fully offline, table continues, guest returns with chips |
+| BJ8 | Away player's turn is auto-stood |
+| BJ9 / BJ10 | Host closes the table / host vanishes |
+| BJ11 | Host removes a player |
+| BJ12 | Typed custom bets and top-ups |
+| BJ13 | Same seat opened in a second tab |
+| BJ14 / BJ15 | Per-player insurance; away and idle players can't stall it |
+| BJ16 | A dead first dial is retried |
+| BJ17 | Typing an amount while the table syncs underneath |
+| BJ18 | A player removed while disconnected is told on reconnect |
+| LINK | `/?join=CODE` link and QR for both games |
+| HE1–HE4 | Hold'em: full hands with chip conservation, dropped player folded and restored, late joiner, custom raise, top-up, heads-up drop and return |
+
+## Adding a scenario
+
+Use the helpers in `e2e/multiplayer.e2e.mjs` (`gather`, `startBlackjack`, `playOutBlackjackHand`, `balancesIn`) and the device methods in `e2e/harness.mjs` (`sees`, `button`, `dropSignaling`, `killGameLink`, `goOffline`, `comeOnline`, `breakNextLink`). Assert on what a player can see. End with `noProblems(...)` and `closeAll(...)`.
+
+## If it fails
+
+- **One scenario, once:** re-run just that ID. A join that fails with link states in the message is worth reading before retrying — it says whether ICE or signaling stalled.
+- **Everything times out at "ROOM CODE":** the build is missing or stale (`npm run build`), or Chromium isn't installed.
+- **`EAFNOSUPPORT` / ICE never connects in a container:** see the testing learning linked above.
+
+## Limits
+
+Chromium only, loopback only. It does not prove the public PeerJS broker or the TURN relay are up, and it does not cover Safari. After changes to the connection code, also do one real two-phone game (one on Wi-Fi, one on cellular).

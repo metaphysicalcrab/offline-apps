@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getRandomNPCName } from '../game/npcPlayer.js';
+import { MAX_PLAYERS } from '../game/room.js';
 import BlackjackTableRules from './BlackjackTableRules.jsx';
 import BlackjackPractice from './BlackjackPractice.jsx';
 import BlackjackStats from './BlackjackStats.jsx';
@@ -21,10 +22,12 @@ export default function BlackjackLobby({
     }
   }, [multiplayer.gameState, multiplayer.isHost]);
   // null, 'solo', 'create', 'join', 'practice' — a scanned QR deep-links
-  // straight into the join flow with the code prefilled.
-  const [mode, setMode] = useState(initialJoinCode ? 'join' : null);
-  const [playerName, setPlayerName] = useState('');
-  const [joinCode, setJoinCode] = useState(initialJoinCode || '');
+  // straight into the join flow with the code prefilled, and a reload while
+  // seated at a table lands here mid-rejoin.
+  const resuming = multiplayer.savedSession;
+  const [mode, setMode] = useState(initialJoinCode || resuming ? 'join' : null);
+  const [playerName, setPlayerName] = useState(resuming?.name || '');
+  const [joinCode, setJoinCode] = useState(initialJoinCode || resuming?.code || '');
   const [copied, setCopied] = useState(false);
   const [npcPlayers, setNpcPlayers] = useState([]);
   const [showTableRules, setShowTableRules] = useState(false);
@@ -33,7 +36,7 @@ export default function BlackjackLobby({
   // Scan-to-join QR for the host's room (lazy-loaded with the multiplayer flow).
   const [qrDataUrl, setQrDataUrl] = useState(null);
   useEffect(() => {
-    if (!(multiplayer.isConnected && multiplayer.isHost && multiplayer.roomCode)) {
+    if (!(multiplayer.inRoom && multiplayer.isHost && multiplayer.roomCode)) {
       setQrDataUrl(null);
       return;
     }
@@ -47,7 +50,7 @@ export default function BlackjackLobby({
       setQrDataUrl(qr.createDataURL(5, 4));
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [multiplayer.isConnected, multiplayer.isHost, multiplayer.roomCode]);
+  }, [multiplayer.inRoom, multiplayer.isHost, multiplayer.roomCode]);
 
   const addNPC = () => {
     if (npcPlayers.length >= 5) return;
@@ -74,14 +77,54 @@ export default function BlackjackLobby({
     multiplayer.joinRoom(joinCode.trim(), playerName.trim());
   };
 
+  // Lost the room for good (kicked, host closed it, or reconnecting gave up)
+  if (multiplayer.inRoom && multiplayer.connectionStatus === 'disconnected') {
+    return (
+      <div style={styles.container}>
+        <div style={styles.card}>
+          <div style={styles.errorMsg} role="alert">
+            {multiplayer.error || 'Disconnected from the room.'}
+          </div>
+          <div style={styles.actions}>
+            {multiplayer.canRetry && (
+              <button
+                onClick={multiplayer.retry}
+                style={{ ...styles.btn, ...themeStyles?.buttonPrimary, flex: 1 }}
+              >
+                Try Again
+              </button>
+            )}
+            <button
+              onClick={multiplayer.leaveRoom}
+              style={{ ...styles.btn, ...themeStyles?.button, flex: 1 }}
+            >
+              Back
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Connected to room — show lobby
-  if (multiplayer.isConnected && multiplayer.roomCode) {
+  if (multiplayer.inRoom && multiplayer.roomCode) {
     return (
       <div style={styles.container}>
         <div style={styles.card}>
           <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600, textAlign: 'center' }}>
             {multiplayer.isHost ? 'Your Room' : 'Joined Room'}
           </div>
+
+          {multiplayer.connectionStatus === 'reconnecting' && (
+            <div style={{ ...themeStyles?.textMuted, fontSize: 12, textAlign: 'center' }} role="status">
+              Reconnecting to the host…
+            </div>
+          )}
+          {multiplayer.isHost && !multiplayer.signalingUp && (
+            <div style={{ ...themeStyles?.textMuted, fontSize: 12, textAlign: 'center' }} role="status">
+              Reconnecting to the server — new players can join again in a moment.
+            </div>
+          )}
 
           <button
             type="button"
@@ -111,12 +154,17 @@ export default function BlackjackLobby({
 
           <div style={styles.playersList}>
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
-              Players ({multiplayer.players.length}/6)
+              Players ({multiplayer.players.length}/{MAX_PLAYERS})
             </span>
-            {multiplayer.players.map((p, i) => (
-              <div key={i} style={{ ...styles.playerBadge, ...themeStyles?.playerBadge }}>
+            {multiplayer.players.map((p) => (
+              <div
+                key={p.id}
+                style={{ ...styles.playerBadge, ...themeStyles?.playerBadge, opacity: p.connected === false ? 0.55 : 1 }}
+              >
                 <span>{p.name}</span>
                 {p.isHost && <span style={{ fontSize: 10, opacity: 0.6 }}>(Host)</span>}
+                {p.id === multiplayer.myPlayerId && !p.isHost && <span style={{ fontSize: 10, opacity: 0.6 }}>(You)</span>}
+                {p.connected === false && <span style={{ fontSize: 10, opacity: 0.8 }}>reconnecting…</span>}
                 {multiplayer.isHost && !p.isHost && (
                   <button
                     onClick={() => multiplayer.kickPlayer(p.id)}
@@ -179,15 +227,19 @@ export default function BlackjackLobby({
             <input
               type="text"
               placeholder="Room code (e.g. BJ-A3K9)"
+              aria-label="Room code"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
               style={{ ...styles.input, ...themeStyles?.input, letterSpacing: 2, textAlign: 'center' }}
-              maxLength={7}
+              maxLength={9}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
             />
           )}
 
           {multiplayer.error && (
-            <div style={styles.errorMsg}>
+            <div style={styles.errorMsg} role="alert">
               {multiplayer.error}
             </div>
           )}

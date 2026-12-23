@@ -27,6 +27,14 @@ npm install
 npm run dev
 ```
 
+## Tests
+
+```bash
+npm test                 # unit tests (game engines, room rules, blackjack reducer)
+npx playwright install chromium   # once, for the multiplayer suite
+npm run test:e2e         # multiplayer end to end: real browsers + WebRTC, local signaling (~4 min)
+```
+
 ## Build & Deploy
 
 ```bash

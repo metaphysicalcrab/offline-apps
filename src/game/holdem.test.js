@@ -7,6 +7,9 @@ import {
   getLegalActions,
   applyAction,
   nextHand,
+  seatPlayer,
+  unseatPlayer,
+  addChips,
 } from './holdem.js';
 import { NPC_PERSONALITIES, getHoldemNPCAction } from './holdemNpc.js';
 
@@ -322,6 +325,103 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+describe('seating between hands', () => {
+  const newcomer = { id: 'late', name: 'Late', chips: 400 };
+
+  it('seats a late arrival once the hand is waiting to be dealt', () => {
+    const waiting = makeGame([1000, 1000]);
+    const seated = seatPlayer(waiting, newcomer);
+    expect(seated.players.map((p) => p.id)).toEqual(['p0', 'p1', 'late']);
+    expect(seated.players[2]).toMatchObject({
+      name: 'Late', chips: 400, isNPC: false, hole: [], folded: false, allIn: false, sittingOut: false,
+    });
+    expect(waiting.players).toHaveLength(2); // input untouched
+    // ...and the new seat is dealt into the next hand.
+    const dealt = startHand(seated);
+    expect(dealt.players[2].hole).toHaveLength(2);
+  });
+
+  it('refuses to seat mid-hand, twice, or at a full table', () => {
+    const live = startHand(makeGame([1000, 1000]));
+    expect(seatPlayer(live, newcomer)).toBe(live);
+
+    const waiting = makeGame([1000, 1000]);
+    const once = seatPlayer(waiting, newcomer);
+    expect(seatPlayer(once, newcomer)).toBe(once);
+
+    const full = makeGame([1000, 1000, 1000, 1000, 1000, 1000]);
+    expect(seatPlayer(full, newcomer)).toBe(full);
+  });
+
+  it('seats a broke player sitting out', () => {
+    const seated = seatPlayer(makeGame([1000, 1000]), { ...newcomer, chips: 0 });
+    expect(seated.players[2].sittingOut).toBe(true);
+  });
+
+  it('unseats a player and keeps the button on the same person', () => {
+    // Button on p2; removing p0 (before the button) must shift the index.
+    const waiting = makeGame([1000, 1000, 1000, 1000], { buttonIndex: 2 });
+    const removed = unseatPlayer(waiting, 'p0');
+    expect(removed.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+    expect(removed.players[removed.buttonIndex].id).toBe('p2');
+
+    // Removing a seat after the button leaves it alone.
+    const removedAfter = unseatPlayer(waiting, 'p3');
+    expect(removedAfter.players[removedAfter.buttonIndex].id).toBe('p2');
+  });
+
+  it('passes the button on when the button holder is unseated', () => {
+    const waiting = makeGame([1000, 1000, 1000], { buttonIndex: 2 });
+    const removed = unseatPlayer(waiting, 'p2');
+    expect(removed.players.map((p) => p.id)).toEqual(['p0', 'p1']);
+    expect(removed.buttonIndex).toBe(0); // wraps to the next seat
+  });
+
+  it('refuses to unseat mid-hand or an unknown player', () => {
+    const live = startHand(makeGame([1000, 1000, 1000]));
+    expect(unseatPlayer(live, 'p1')).toBe(live);
+    const waiting = makeGame([1000, 1000]);
+    expect(unseatPlayer(waiting, 'nobody')).toBe(waiting);
+  });
+
+  it('a reseated table still plays a full hand', () => {
+    let g = makeGame([1000, 1000, 1000], { buttonIndex: 1 });
+    g = unseatPlayer(g, 'p0');
+    g = seatPlayer(g, newcomer);
+    g = startHand(g);
+    expect(g.players.filter((p) => p.hole.length === 2)).toHaveLength(3);
+    // Everyone folds to the last player; chips are conserved.
+    let guard = 0;
+    while (g.phase !== HOLDEM_PHASES.HAND_OVER && guard++ < 10) {
+      g = applyAction(g, { type: HOLDEM_ACTIONS.FOLD });
+    }
+    expect(g.phase).toBe(HOLDEM_PHASES.HAND_OVER);
+    expect(g.players.reduce((sum, p) => sum + p.chips, 0)).toBe(2400);
+  });
+});
+
+describe('addChips', () => {
+  it('tops up a seat between hands and brings a broke player back in', () => {
+    const waiting = makeGame([0, 1000, 1000]);
+    expect(waiting.players[0].sittingOut).toBe(true);
+    const topped = addChips(waiting, 'p0', 750);
+    expect(topped.players[0]).toMatchObject({ chips: 750, sittingOut: false });
+    expect(topped.players[1].chips).toBe(1000);
+    expect(waiting.players[0].chips).toBe(0); // input untouched
+  });
+
+  it('refuses mid-hand, bad amounts, and unknown seats', () => {
+    const live = startHand(makeGame([1000, 1000]));
+    expect(addChips(live, 'p0', 500)).toBe(live);
+    const waiting = makeGame([1000, 1000]);
+    expect(addChips(waiting, 'p0', 0)).toBe(waiting);
+    expect(addChips(waiting, 'p0', -50)).toBe(waiting);
+    expect(addChips(waiting, 'p0', 12.5)).toBe(waiting);
+    expect(addChips(waiting, 'p0', '500')).toBe(waiting);
+    expect(addChips(waiting, 'ghost', 500)).toBe(waiting);
+  });
+});
 
 describe('NPC', () => {
   it('returns only legal actions across 200+ random states', () => {
