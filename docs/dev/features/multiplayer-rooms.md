@@ -17,6 +17,7 @@ The room layer under multi-device Blackjack and Hold'em: one player hosts, up to
 | `src/hooks/useMultiplayer.js` | The PeerJS session: host/guest state machines, handshake, heartbeat, reconnection, session resume |
 | `src/components/BlackjackGame.jsx`, `BlackjackLobby.jsx`, `HoldemGame.jsx` | Game-side wiring: seating from the roster, action validation, away-player handling, status UI |
 | `e2e/harness.mjs`, `e2e/multiplayer.e2e.mjs` | End-to-end suite (see the runbook) |
+| `e2e/walkthrough.mjs`, `e2e/walkthrough-report.mjs` | Two-tab visual walkthrough and its storyboard (see the runbook) |
 
 ## How it works
 
@@ -31,14 +32,14 @@ The room layer under multi-device Blackjack and Hold'em: one player hosts, up to
 | Situation | What happens |
 |---|---|
 | Host's broker socket drops (app switched) | Table unaffected; host re-registers the same code with backoff and on wake; lobby shows "new players can join again in a moment" |
-| Guest hears nothing for 6s | "Reconnecting…" shown, channel kept |
+| Guest hears nothing for 6s | "Reconnecting…" shown, channel kept. The guest's action buttons are hidden until the link is back ("Your turn — reconnecting…" if it is their turn) |
 | Guest hears nothing for 15s, or the channel closes | Redial with backoff (0.5–5s) for 90s, then "Try Again" |
 | First join: room found but the dial goes nowhere | Redial for 20s before reporting it |
 | Guest reloads the page | Room + name restored from `sessionStorage`; rejoins automatically into the same seat |
 | Guest's link is silent/closed, or they left mid-hand (host view) | Seat is **away** (a dropped link keeps it 120s): skipped at the deal with chips remembered, auto-stood / auto-folded after 5s on their turn — each split hand gets its own clock — and insurance declined for them |
 | Same seat opened in a second tab | New tab takes the seat; the old one is told `REPLACED` |
 | Host removes a player | They get `KICKED` and don't auto-rejoin; if their link was down at the time, they're told on their device's next redial |
-| Host leaves / closes the table | Guests get `ROOM_CLOSED` ("The host closed the table") — no retry offered |
+| Host leaves / closes the table | Guests get `ROOM_CLOSED` ("The host closed the table") — no retry offered, action buttons removed; "Return to Lobby" opens the lobby menu (a join link or resumed session is spent once used) |
 | Host vanishes | Guests show "Reconnecting…" and can leave; the game does not continue without the host (DEC-004) |
 
 **Hook API.** `useMultiplayer(gameTag)` → `{ isHost, inRoom, isConnecting, connectionStatus ('idle'|'connecting'|'connected'|'reconnecting'|'disconnected'), canRetry, signalingUp, roomCode, players [{id, name, isHost, connected}], error, gameState, myPlayerId, savedSession, createRoom, joinRoom, leaveRoom, retry, broadcastGameState, sendAction, setOnAction, kickPlayer }`.

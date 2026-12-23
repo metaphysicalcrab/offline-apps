@@ -632,7 +632,10 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
 
   const myIndex = game.players.findIndex((p) => p.id === effectiveLocalId);
   const me = myIndex >= 0 ? game.players[myIndex] : null;
-  const isMyTurn = game.currentIndex === myIndex && BETTING_PHASES.includes(game.phase);
+  const linkStatus = isMultiplayer ? multiplayer.connectionStatus : 'connected';
+  const isMySeatsTurn = game.currentIndex === myIndex && BETTING_PHASES.includes(game.phase);
+  // A guest whose link is down can't reach the host; buttons would do nothing.
+  const isMyTurn = isMySeatsTurn && linkStatus === 'connected';
   const legal = isMyTurn ? getLegalActions(game) : [];
   const handOver = game.phase === HOLDEM_PHASES.HAND_OVER;
   const betweenHands = BETWEEN_HANDS.includes(game.phase);
@@ -642,7 +645,6 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   const canDeal = isMultiplayer
     ? multiplayer.players.filter((p) => p.connected !== false).length >= 2
     : game.players.length >= 2;
-  const linkStatus = isMultiplayer ? multiplayer.connectionStatus : 'connected';
   const showAll = handOver && game.results?.perPlayer.some((r) => r.handName);
   const currentActor = game.currentIndex >= 0 ? game.players[game.currentIndex] : null;
   const resultFor = (i) => (handOver ? game.results?.perPlayer.find((r) => r.index === i) : null);
@@ -764,7 +766,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 ? 'Waiting for another player with chips…'
                 : 'Ready for the next hand.'}
             </span>
-          ) : currentActor && !isMyTurn ? (
+          ) : currentActor && !isMySeatsTurn ? (
             <span style={{ ...themeStyles?.textMuted, fontSize: 13 }}>
               {currentActor.name} is thinking...
             </span>
@@ -890,7 +892,9 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
         ) : (
           <div style={{ ...styles.actionsRow, minHeight: 52 }}>
             <span style={{ ...themeStyles?.textMuted, fontSize: 12 }}>
-              {me?.folded ? 'Folded — sit tight' : currentActor ? `Waiting for ${currentActor.name}...` : ''}
+              {me?.folded ? 'Folded — sit tight'
+                : isMySeatsTurn ? (linkStatus === 'reconnecting' ? 'Your turn — reconnecting…' : '')
+                : currentActor ? `Waiting for ${currentActor.name}...` : ''}
             </span>
           </div>
         )}

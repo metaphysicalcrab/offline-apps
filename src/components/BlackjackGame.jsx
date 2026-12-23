@@ -84,6 +84,12 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   const [showRules, setShowRules] = useState(false);
   const [showStrategy, setShowStrategy] = useState(false);
   const [inLobby, setInLobby] = useState(true);
+  // A join link opens the lobby on its join form once. Coming back from a
+  // table, the lobby opens on its menu rather than on a code that is spent.
+  const [joinLinkCode, setJoinLinkCode] = useState(initialJoinCode);
+  useEffect(() => {
+    if (!inLobby) setJoinLinkCode(null);
+  }, [inLobby]);
   const [turnTimeLeft, setTurnTimeLeft] = useState(null);
   const [balancePulse, setBalancePulse] = useState(false);
 
@@ -105,6 +111,8 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   const isPlayerTurn = game.phase === GAME_PHASE.PLAYER_TURN;
   const isLocalPlayerTurn = isPlayerTurn && game.currentPlayerIndex === localPlayerIndex;
   const isHost = !isMultiplayer || multiplayer.isHost;
+  // A guest whose link is down can't reach the host; buttons would do nothing.
+  const canAct = isHost || multiplayer.connectionStatus === 'connected';
   // Connected to the table but not dealt in yet (joined mid-hand).
   const isSpectating = isMultiplayer && localPlayerIndex === -1;
   // Seats nobody is playing right now: the connection dropped (the host keeps
@@ -522,7 +530,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
         onStartSolo={handleStartSolo}
         onStartMultiplayer={handleStartMultiplayer}
         themeStyles={themeStyles}
-        initialJoinCode={initialJoinCode}
+        initialJoinCode={joinLinkCode}
         game={game}
         audio={audio}
         haptics={haptics}
@@ -856,7 +864,14 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
         )}
 
         {/* Player controls — only show when it's the local player's turn */}
-        {isLocalPlayerTurn && availableActions.length > 0 && (
+        {isLocalPlayerTurn && !canAct && multiplayer.connectionStatus === 'reconnecting' && (
+          <div style={{ textAlign: 'center', padding: 16 }}>
+            <span style={{ ...themeStyles?.textMuted, fontSize: 14 }}>
+              Your turn — reconnecting…
+            </span>
+          </div>
+        )}
+        {isLocalPlayerTurn && canAct && availableActions.length > 0 && (
           <BlackjackControls
             availableActions={availableActions}
             onAction={handleAction}

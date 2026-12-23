@@ -18,6 +18,9 @@ export default function BlackjackResults({
 
   return (
     <div style={styles.container}>
+      {/* Side by side, wrapping: a full table's results stay a row or two
+          instead of a tall stack that squeezes the cards off the screen. */}
+      <div style={styles.players}>
       {results.map((player, pi) => (
         <div key={pi} style={styles.playerResult}>
           <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600 }}>
@@ -53,6 +56,7 @@ export default function BlackjackResults({
           </div>
         </div>
       ))}
+      </div>
 
       {isBroke && (
         <div style={{ fontSize: 12, textAlign: 'center', color: 'var(--loss)' }}>
@@ -95,11 +99,19 @@ const styles = {
     padding: '12px 20px',
     width: '100%',
   },
+  players: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: '10px 28px',
+    width: '100%',
+  },
   playerResult: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     gap: 4,
+    minWidth: 84,
   },
   handResult: {
     display: 'flex',
