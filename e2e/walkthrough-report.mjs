@@ -98,12 +98,13 @@ export function writeStoryboard(dir) {
 <body>
 <main>
   <h1>Multiplayer walkthrough — two tabs in one browser</h1>
-  <p class="lede">One Chrome window, two tabs: tab 1 hosts as Alex, tab 2 joins as Sam. Every step below was clicked through in the built app and photographed with the acting tab in front.</p>
+  <p class="lede">One Chrome window, two tabs: tab 1 hosts as Alex, tab 2 joins as Sam. Every step below was clicked through in ${run.appUrl ? `the live site, <b>${esc(run.appUrl)}</b>,` : 'the built app'} and photographed with the acting tab in front.</p>
   <div class="verdict">${passed} of ${total} checks passed · ${number} steps</div>
   <ul class="facts">
     <li><b>Real tabs, really in the background</b><span>The tab that is not in front reported visibility “${esc(bg?.visibility)}” and ran ${esc(bg?.ticksIn3s)} of 30 timer ticks in 3 s; the front tab ran ${esc(fg?.ticksIn3s)} of 30.</span></li>
     <li><b>Real WebRTC between the tabs</b><span>The game traffic is a genuine peer-to-peer data channel, the same code path two phones use.</span></li>
-    <li><b>Local signaling server</b><span>Room lookup went to a PeerJS server on this machine, standing in for the public PeerJS cloud, which this environment cannot reach.</span></li>
+    ${run.appUrl ? `<li><b>Pages from the deployment</b><span>Every page and script was loaded from ${esc(run.appUrl)}, not from a local build.</span></li>` : ''}
+    <li><b>Local signaling server</b><span>Room lookup went to a PeerJS server on this machine, standing in for the public PeerJS cloud, which this environment cannot reach.${run.appUrl ? ' That is the one part of the live site this run does not exercise.' : ''}</span></li>
     <li><b>Same browser profile</b><span>Both tabs share saved settings, as two tabs on one computer do. “Rebet” amounts and lifetime stats are per browser, so the two tabs share those.</span></li>
   </ul>
   ${run.windowFile ? `<figure class="window"><figcaption>The browser window, tab strip included (tab 1 in front)</figcaption><img alt="Chrome window with two Draw tabs" src="${image(run.windowFile)}"></figure>` : ''}

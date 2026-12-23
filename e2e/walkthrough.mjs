@@ -24,7 +24,10 @@ mkdirSync(OUT, { recursive: true });
 const PEER_HTTP = /^https:\/\/0\.peerjs\.com/;
 const PEER_WS = /^wss:\/\/0\.peerjs\.com/;
 
-const stack = await startStack(); // local PeerServer + preview of dist/ (its headless browser goes unused)
+// Local PeerServer + preview of dist/ (its headless browser goes unused). With
+// E2E_APP_URL set, the app is loaded from that site instead of the local build.
+const stack = await startStack();
+console.log(`app under test: ${stack.appUrl}`);
 const upstream = `127.0.0.1:${stack.peerPort}`;
 
 // A real, headed Chrome started the ordinary way, with its own profile. Playwright
@@ -39,6 +42,8 @@ const chrome = spawn(chromium.executablePath(), [
   '--disable-background-networking', '--disable-component-update', '--disable-sync',
   // Needed for WebRTC in a container whose only network interface is loopback.
   '--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-loopback-in-peer-connection',
+  // E2E_APP_URL (a deployed site) may only be reachable through the machine's proxy.
+  ...(process.env.E2E_APP_URL && process.env.HTTPS_PROXY ? [`--proxy-server=${process.env.HTTPS_PROXY}`] : []),
   'about:blank',
 ], { stdio: 'ignore' });
 for (let i = 0; ; i++) {
@@ -498,7 +503,7 @@ check('no uncaught errors or console errors on tab 1', host.problems.length === 
 check('no uncaught errors or console errors on tab 2', guest.problems.length === 0, guest.problems.slice(0, 4).join(' || '));
 steps.push({ id: 'end', title: 'Console', note: '', shots: [], checks: pendingChecks });
 
-writeFileSync(`${OUT}/walkthrough.json`, JSON.stringify({ background, foreground, hostHidden, windowFile, bjCode, heCode, failures, steps }, null, 2));
+writeFileSync(`${OUT}/walkthrough.json`, JSON.stringify({ appUrl: process.env.E2E_APP_URL ? stack.appUrl : null, background, foreground, hostHidden, windowFile, bjCode, heCode, failures, steps }, null, 2));
 const total = steps.reduce((n, s) => n + s.checks.length, 0);
 console.log(`\n${total - failures}/${total} checks passed across ${steps.length - 1} steps`);
 console.log(`storyboard: ${writeStoryboard(OUT)}`);

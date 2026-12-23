@@ -57,6 +57,7 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 
 - It opens a browser window, so it needs a display. On a server: `xvfb-run -a --server-args="-screen 0 2600x1900x24" npm run walkthrough`.
 - `node e2e/walkthrough.mjs [out-dir]` reuses the existing `dist/`.
+- `E2E_APP_URL=https://offline-apps.vercel.app node e2e/walkthrough.mjs [out-dir]` walks through a deployed site instead; the storyboard says so at the top and the window screenshot shows the address. Signaling is still local (see Limits).
 - The window screenshot at the top of the storyboard needs ImageMagick's `import`; without it that one picture is skipped.
 
 ## Adding a scenario
