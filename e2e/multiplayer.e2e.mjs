@@ -9,6 +9,7 @@ import { BLACKJACK_CONFIG } from '../src/constants.js';
 
 const only = process.argv.slice(2).map((id) => id.toUpperCase());
 const stack = await startStack();
+console.log(`app under test: ${stack.appUrl}`);
 const { scenario, check, summarize } = createRunner({ only: only.length ? only : null });
 
 const GAMES = {

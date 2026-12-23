@@ -25,6 +25,13 @@ function freePort() {
   });
 }
 
+// E2E_APP_URL points the suite at a site that is already being served — a
+// preview or production deployment — instead of the local build. The pages
+// and scripts then come from that site. Signaling is still the local
+// PeerServer, so this checks what the deployment serves, not the public
+// broker or the TURN relay.
+const REMOTE_APP_URL = process.env.E2E_APP_URL?.replace(/\/+$/, '') || null;
+
 export async function startStack() {
   const peerPort = await freePort();
   // The callback receives the underlying http.Server once it's listening.
@@ -32,8 +39,13 @@ export async function startStack() {
     PeerServer({ port: peerPort, host: '127.0.0.1', path: '/' }, resolve);
   });
 
-  const appPort = await freePort();
-  const app = await preview({ preview: { port: appPort, strictPort: true, host: '127.0.0.1' }, logLevel: 'silent' });
+  let app = null;
+  let appUrl = REMOTE_APP_URL;
+  if (!appUrl) {
+    const appPort = await freePort();
+    app = await preview({ preview: { port: appPort, strictPort: true, host: '127.0.0.1' }, logLevel: 'silent' });
+    appUrl = `http://127.0.0.1:${appPort}`;
+  }
 
   const browser = await chromium.launch({
     args: [
@@ -42,15 +54,19 @@ export async function startStack() {
       '--disable-features=WebRtcHideLocalIpsWithMdns',
       '--allow-loopback-in-peer-connection',
     ],
+    // A remote site may only be reachable through the machine's proxy.
+    ...(REMOTE_APP_URL && process.env.HTTPS_PROXY
+      ? { proxy: { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } }
+      : {}),
   });
 
   return {
-    appUrl: `http://127.0.0.1:${appPort}`,
+    appUrl,
     peerPort,
     browser,
     async stop() {
       await browser.close();
-      await new Promise((resolve) => app.httpServer.close(resolve));
+      if (app) await new Promise((resolve) => app.httpServer.close(resolve));
       peerHttpServer.closeAllConnections?.();
       await new Promise((resolve) => peerHttpServer.close(resolve));
     },
