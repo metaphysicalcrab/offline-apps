@@ -2,7 +2,7 @@
 title: Run the multiplayer end-to-end suite
 updated: 2026-12-23
 tags: [testing, e2e, multiplayer]
-related: [../decisions/2026-12-23-multiplayer-e2e-local-peerserver.md, ../learnings/2026-12-23-testing-webrtc-in-headless-containers.md, ../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md, ../features/multiplayer-rooms.md]
+related: [../decisions/2026-12-23-multiplayer-e2e-local-peerserver.md, ../learnings/2026-12-23-testing-webrtc-in-headless-containers.md, ../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md, ../learnings/2026-12-23-a-wake-up-arrives-as-more-than-one-signal.md, ../features/multiplayer-rooms.md]
 ---
 
 ## When to use
@@ -17,7 +17,7 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 
 ## Steps
 
-1. **Everything:** `npm run test:e2e` — builds, then runs all scenarios (~4 minutes; several wait out real timeouts). Exit code 0 means every scenario passed.
+1. **Everything:** `npm run test:e2e` — builds, then runs all scenarios (~6 minutes; several wait out real timeouts, the longest being the 45s Hold'em turn limit). Exit code 0 means every scenario passed.
 2. **A subset** (uses the existing `dist/`, so `npm run build` first if the source changed): `node e2e/multiplayer.e2e.mjs BJ2 BJ7 HE2`
 3. Read the summary at the end: one `PASS`/`FAIL` line per scenario, failed checks listed underneath, with the page text (and WebRTC link states for join failures) captured at the moment of failure.
 
@@ -43,8 +43,12 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 | BJ18 | A player removed while disconnected is told on reconnect |
 | BJ19 | After the table closes, guests who joined by link or reloaded land on the lobby menu, not a stale join form |
 | BJ20 / HE5 | A guest who can't reach the host (reconnecting, or table closed) has no action buttons |
+| BJ21 | The host can deal without a player who is here but hasn't bet; that player sits the hand out and is back next round |
+| BJ22 | Guests see the turn clock, in step with the host's, down to the auto-stand; offline or closed, a guest's remaining controls are out of reach |
+| BJ23 | A hosting tab in the background keeps its broker link and stays joinable; back in front, the link is refreshed once |
 | LINK | `/?join=CODE` link and QR for both games |
 | HE1–HE4 | Hold'em: full hands with chip conservation, dropped player folded and restored, late joiner, custom raise, top-up, heads-up drop and return |
+| HE6 | Hold'em turn limit: an idle player is timed out, goes on the short clock, and comes back with "I'm back"; nothing stale is left on screen when the table closes |
 
 ## The two-tab visual walkthrough
 
@@ -56,7 +60,7 @@ Before merging anything that touches `src/hooks/useMultiplayer.js`, `src/game/ro
 
 ## Adding a scenario
 
-Use the helpers in `e2e/multiplayer.e2e.mjs` (`gather`, `startBlackjack`, `playOutBlackjackHand`, `balancesIn`) and the device methods in `e2e/harness.mjs` (`sees`, `button`, `dropSignaling`, `killGameLink`, `goOffline`, `comeOnline`, `breakNextLink`). Assert on what a player can see. End with `noProblems(...)` and `closeAll(...)`.
+Use the helpers in `e2e/multiplayer.e2e.mjs` (`gather`, `startBlackjack`, `playOutBlackjackHand`, `dealUntilGuestTurn`, `balancesIn`, `playOutHoldemHand`, `untilHoldemTurn`) and the device methods in `e2e/harness.mjs` (`sees`, `button`, `dropSignaling`, `killGameLink`, `goOffline`, `comeOnline`, `breakNextLink`, and for background-tab behaviour `setHidden`, `nap`, `signalingConnections`). Assert on what a player can see. End with `noProblems(...)` and `closeAll(...)`.
 
 ## If it fails
 
@@ -66,4 +70,4 @@ Use the helpers in `e2e/multiplayer.e2e.mjs` (`gather`, `startBlackjack`, `playO
 
 ## Limits
 
-Chromium only, loopback only. The scenario suite keeps every tab awake ([why](../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md)); only the walkthrough backgrounds one. Neither proves the public PeerJS broker or the TURN relay are up, and neither covers Safari. After changes to the connection code, also do one real two-phone game (one on Wi-Fi, one on cellular).
+Chromium only, loopback only. The scenario suite keeps every tab awake ([why](../learnings/2026-12-23-playwright-keeps-background-tabs-awake.md)); BJ23 *tells* a page it is hidden and jumps its clock, which exercises the app's own handling but not the browser's throttling, and only the walkthrough backgrounds a tab for real. Neither proves the public PeerJS broker or the TURN relay are up, and neither covers Safari. After changes to the connection code, also do one real two-phone game (one on Wi-Fi, one on cellular).

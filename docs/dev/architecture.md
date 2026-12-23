@@ -67,7 +67,7 @@ Three strict layers:
 
 ## Constraints & known debt
 
-- Vitest covers every `src/game/` engine plus the blackjack reducer (403 tests, `npm test`). Components and the multiplayer hook have no unit tests; multiplayer is validated by the Playwright suite in `e2e/` (26 scenarios, `npm run test:e2e`, Chromium + local PeerServer; `npm run walkthrough` is the two-tab visual pass — see the [runbook](runbooks/multiplayer-e2e.md)). Neither runs in CI.
+- Vitest covers every `src/game/` engine plus the blackjack reducer (408 tests, `npm test`). Components and the multiplayer hook have no unit tests; multiplayer is validated by the Playwright suite in `e2e/` (30 scenarios, `npm run test:e2e`, Chromium + local PeerServer; `npm run walkthrough` is the two-tab visual pass — see the [runbook](runbooks/multiplayer-e2e.md)). Neither runs in CI.
 - Losing the host (closed tab, reload, dead device) ends a multiplayer game for everyone (accepted in DEC-004). A host whose *connection* blips keeps the room, and guests reconnect to their seats.
 - `SYNC_STATE` payloads include the full ~300-card shoe (accepted in DEC-004; simplifies protocol).
 - All colors come from CSS custom properties in `src/index.css` (see [decision: Card Room design system](decisions/2026-08-25-card-room-design-system.md)); responsive layout lives in utility classes there — inline styles must not set properties those classes control.

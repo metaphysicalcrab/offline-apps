@@ -20,10 +20,15 @@ const BIG_BLIND = 10;
 const STARTING_CHIPS = 1000;
 // How long a dropped player's seat waits before it checks/folds for them.
 const AWAY_ACTION_DELAY_MS = 5000;
+// How long a player who is here has to act before the same happens — long
+// enough to think a hand through, short enough that one idle player can't
+// hold the table forever.
+const TURN_LIMIT_MS = 45000;
 const BETTING_PHASES = [
   HOLDEM_PHASES.PREFLOP, HOLDEM_PHASES.FLOP, HOLDEM_PHASES.TURN, HOLDEM_PHASES.RIVER,
 ];
 const BETWEEN_HANDS = [HOLDEM_PHASES.WAITING, HOLDEM_PHASES.HAND_OVER];
+const NO_IDS = [];
 const PHASE_LABELS = {
   [HOLDEM_PHASES.WAITING]: 'Between hands',
   [HOLDEM_PHASES.PREFLOP]: 'Pre-flop',
@@ -107,6 +112,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   const [playerName, setPlayerName] = useState(resuming?.name || '');
   const [joinCode, setJoinCode] = useState(initialJoinCode || resuming?.code || '');
   const [typingSize, setTypingSize] = useState(false);
+  const [turnTimeLeft, setTurnTimeLeft] = useState(null);
   const [copied, setCopied] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState(null);
 
@@ -119,6 +125,13 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   // Host: last known stack per seat, so a guest who is sat out while away
   // comes back with the chips they left with.
   const chipMemoryRef = useRef(new Map());
+  // Host: players who let the clock run out. Until they do something again
+  // their seat plays on the short clock, so a player who has wandered off
+  // costs the table one long wait, not one per turn. Guests get the list
+  // with the table state.
+  const [hostIdleIds, setHostIdleIds] = useState([]);
+  const markIdle = useCallback((id) => setHostIdleIds((prev) => (prev.includes(id) ? prev : [...prev, id])), []);
+  const clearIdle = useCallback((id) => setHostIdleIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev)), []);
   // Is this seat's player unreachable right now (dropped, or gone)?
   const isAbsent = useCallback((playerId) => {
     if (playerId === HOST_PLAYER_ID) return false;
@@ -142,8 +155,8 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   // Host: broadcast every engine-state change.
   useEffect(() => {
     if (!isMultiplayer || !multiplayer.isHost || !game) return;
-    multiplayer.broadcastGameState(game);
-  }, [game, isMultiplayer, multiplayer.isHost]); // eslint-disable-line react-hooks/exhaustive-deps
+    multiplayer.broadcastGameState({ ...game, idleIds: hostIdleIds });
+  }, [game, hostIdleIds, isMultiplayer, multiplayer.isHost]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Host: apply guest actions when it's actually that guest's turn.
   useEffect(() => {
@@ -151,6 +164,9 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
     multiplayer.setOnAction((action, playerId) => {
       const g = gameRef.current;
       if (!g || !action) return;
+      // Anything a guest sends comes from a tap: they're at the table.
+      clearIdle(playerId);
+      if (action.type === 'HOLDEM_HERE') return;
       if (action.type === 'HOLDEM_RECHARGE') {
         // A guest topping up their own stack — between hands only.
         if (!BETWEEN_HANDS.includes(g.phase) || !isValidAmount(action.amount, { min: 1, max: MAX_ADD_FUNDS })) return;
@@ -203,28 +219,57 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
     return () => clearTimeout(timer);
   }, [game, isHost]);
 
-  // --- Host: keep the table moving when a player has dropped --------------
-  // Their seat checks when it can and folds when it can't, after a short
-  // grace, so one locked phone doesn't freeze everyone else.
+  // --- The turn clock -----------------------------------------------------
+  // Every human at a shared table plays on a clock: 45 seconds if they're here,
+  // a few seconds if their connection has dropped. When it runs out the seat
+  // checks if it can and folds if it can't, so neither a locked phone nor an
+  // idle player freezes everyone else. The host's clock is the one that
+  // counts; guests run the same countdown for display only. (A guest who
+  // reloads mid-turn sees it start over; the host's doesn't.)
   const currentActorId = game && game.currentIndex >= 0 ? game.players[game.currentIndex]?.id : null;
-  const currentActorAbsent = Boolean(
-    isMultiplayer && multiplayer.isHost && currentActorId
-    && !game.players[game.currentIndex].isNPC && isAbsent(currentActorId),
+  const onTheClock = Boolean(
+    isMultiplayer && game && currentActorId && BETTING_PHASES.includes(game.phase)
+    && !game.players[game.currentIndex].isNPC,
   );
+  const idleIds = !isMultiplayer ? NO_IDS : multiplayer.isHost ? hostIdleIds : (game?.idleIds ?? NO_IDS);
+  const currentActorAbsent = onTheClock && isAbsent(currentActorId);
+  const shortClock = currentActorAbsent || (onTheClock && idleIds.includes(currentActorId));
   useEffect(() => {
-    if (!currentActorAbsent || !game || !BETTING_PHASES.includes(game.phase)) return;
+    if (!onTheClock) {
+      setTurnTimeLeft(null);
+      return undefined;
+    }
+    const limitMs = shortClock ? AWAY_ACTION_DELAY_MS : TURN_LIMIT_MS;
+    // Read off the wall clock: a tab in the background gets few timer ticks.
+    const startedAt = Date.now();
+    const show = () => setTurnTimeLeft(Math.max(0, Math.ceil((limitMs - (Date.now() - startedAt)) / 1000)));
+    show();
+    const interval = setInterval(show, 1000);
     const snapshotIndex = game.currentIndex;
     const snapshotPhase = game.phase;
-    const timer = setTimeout(() => {
+    const timer = multiplayer.isHost ? setTimeout(() => {
       const cur = gameRef.current;
       if (!cur || cur.currentIndex !== snapshotIndex || cur.phase !== snapshotPhase) return;
       const canCheck = getLegalActions(cur).some((a) => a.type === HOLDEM_ACTIONS.CHECK);
       try {
         setGame(applyAction(cur, { type: canCheck ? HOLDEM_ACTIONS.CHECK : HOLDEM_ACTIONS.FOLD }));
+        // Here but not playing: remember it. (A dropped player needs no
+        // note — they are back on the full clock the moment they return.)
+        if (!currentActorAbsent) markIdle(cur.players[snapshotIndex].id);
       } catch { /* raced a real action — nothing to do */ }
-    }, AWAY_ACTION_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [currentActorAbsent, game?.currentIndex, game?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, limitMs) : null;
+    return () => {
+      clearInterval(interval);
+      if (timer) clearTimeout(timer);
+    };
+  }, [onTheClock, shortClock, currentActorAbsent, game?.currentIndex, game?.phase, multiplayer.isHost]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The raise dialog belongs to the turn it was opened on. Left "open" in
+  // state when that turn ends under it (the clock ran out, the link dropped),
+  // it would pop up by itself the next time the action came round.
+  useEffect(() => {
+    setTypingSize(false);
+  }, [game?.currentIndex, game?.phase, multiplayer.connectionStatus]);
 
   // --- Persist the solo bankroll at hand end ------------------------------
   useEffect(() => {
@@ -298,10 +343,18 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
     }
     const g = gameRef.current;
     if (!g) return;
+    clearIdle(HOST_PLAYER_ID);
     try {
       setGame(applyAction(g, action));
     } catch { /* raced an NPC timer — ignore */ }
-  }, [isMultiplayer, multiplayer, haptics]);
+  }, [isMultiplayer, multiplayer, haptics, clearIdle]);
+
+  // "I'm back" after running out the clock.
+  const handleImBack = useCallback(() => {
+    haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
+    if (isMultiplayer && !multiplayer.isHost) multiplayer.sendAction({ type: 'HOLDEM_HERE' });
+    else clearIdle(HOST_PLAYER_ID);
+  }, [isMultiplayer, multiplayer, haptics, clearIdle]);
 
   const handleNextHand = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
@@ -359,6 +412,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
     if (!isMultiplayer && me) setSavedChips(me.chips);
     multiplayer.leaveRoom();
     setGame(null);
+    setHostIdleIds([]);
     setIsMultiplayer(false);
     setScreen('menu');
   }, [isMultiplayer, multiplayer, effectiveLocalId, setSavedChips]);
@@ -464,7 +518,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
             placeholder="Your name"
             value={playerName}
             onChange={(e) => setPlayerName(e.target.value)}
-            style={{ ...themeStyles?.input, width: '100%' }}
+            style={{ ...themeStyles?.input, width: '100%', minHeight: 44 }}
             maxLength={15}
             autoFocus
           />
@@ -475,7 +529,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
               aria-label="Room code"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              style={{ ...themeStyles?.input, width: '100%', letterSpacing: 2, textAlign: 'center' }}
+              style={{ ...themeStyles?.input, width: '100%', minHeight: 44, letterSpacing: 2, textAlign: 'center' }}
               maxLength={9}
               autoCapitalize="characters"
               autoCorrect="off"
@@ -590,6 +644,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 {multiplayer.isHost && !p.isHost && (
                   <button
                     onClick={() => multiplayer.kickPlayer(p.id)}
+                    className="tap-target"
                     style={styles.kickBtn}
                     aria-label={`Remove ${p.name}`}
                   >
@@ -636,6 +691,11 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
   const isMySeatsTurn = game.currentIndex === myIndex && BETTING_PHASES.includes(game.phase);
   // A guest whose link is down can't reach the host; buttons would do nothing.
   const isMyTurn = isMySeatsTurn && linkStatus === 'connected';
+  // ...so what stays on screen is dimmed and taken out of reach until the
+  // link is back (or for good, once the table has closed). The row is keyed
+  // on the link too: remounting it closes an add-funds dialog that was open
+  // when the link dropped, which would otherwise be stranded under the dimming.
+  const frozen = linkStatus === 'connected' ? {} : { inert: '', style: { opacity: 0.45, pointerEvents: 'none' } };
   const legal = isMyTurn ? getLegalActions(game) : [];
   const handOver = game.phase === HOLDEM_PHASES.HAND_OVER;
   const betweenHands = BETWEEN_HANDS.includes(game.phase);
@@ -684,8 +744,17 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 : PHASE_LABELS[game.phase] || ''}
             {isMultiplayer && multiplayer.roomCode ? ` · ${multiplayer.roomCode}` : ''}
           </span>
-          <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
-            Blinds ${game.smallBlind}/${game.bigBlind}
+          <span style={{ ...themeStyles?.textMuted, fontSize: 11, display: 'flex', gap: 8 }}>
+            <span>Blinds ${game.smallBlind}/${game.bigBlind}</span>
+            {turnTimeLeft !== null && linkStatus === 'connected' && (
+              <span
+                className="display-num"
+                style={{ fontWeight: 700, minWidth: 22, textAlign: 'right', color: turnTimeLeft <= 10 ? 'var(--loss)' : 'var(--warn)' }}
+                title="Time left to act"
+              >
+                {turnTimeLeft}s
+              </span>
+            )}
           </span>
         </div>
         <div style={styles.opponentsRow}>
@@ -697,7 +766,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 isCurrent={i === game.currentIndex}
                 isButton={i === game.buttonIndex}
                 isLocal={false}
-                isAway={isMultiplayer && !p.isNPC && isAbsent(p.id)}
+                isAway={isMultiplayer && !p.isNPC && (isAbsent(p.id) || idleIds.includes(p.id))}
                 showCards={showAll && !p.folded}
                 result={resultFor(i)}
                 themeStyles={themeStyles}
@@ -737,6 +806,21 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
             </div>
           </div>
         )}
+        {linkStatus === 'connected' && me && idleIds.includes(me.id) && (
+          <div style={styles.lostBox} role="status">
+            <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600, textAlign: 'center' }}>
+              You ran out of time
+            </div>
+            <div style={{ ...themeStyles?.textMuted, fontSize: 12, textAlign: 'center' }}>
+              Your seat checks or folds for you until you’re back.
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <button onClick={handleImBack} style={{ ...styles.actionBtn, ...themeStyles?.buttonPrimary }}>
+                I’m back
+              </button>
+            </div>
+          </div>
+        )}
         <div style={styles.messageArea} aria-live="polite">
           {isMultiplayer && !me && linkStatus !== 'disconnected' ? (
             <span style={{ ...themeStyles?.textMuted, fontSize: 13 }}>
@@ -766,7 +850,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
                 ? 'Waiting for another player with chips…'
                 : 'Ready for the next hand.'}
             </span>
-          ) : currentActor && !isMySeatsTurn ? (
+          ) : currentActor && !isMySeatsTurn && linkStatus !== 'disconnected' ? (
             <span style={{ ...themeStyles?.textMuted, fontSize: 13 }}>
               {currentActor.name} is thinking...
             </span>
@@ -809,7 +893,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
         )}
 
         {betweenHands ? (
-          <div style={styles.actionsRow}>
+          <div key={linkStatus === 'connected' ? 'live' : 'frozen'} {...frozen} style={{ ...styles.actionsRow, ...frozen.style }}>
             {me && (
               <AddFundsButton
                 onAdd={handleRecharge}
@@ -826,11 +910,11 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
               >
                 {!canDeal ? 'Waiting for players…' : handOver ? 'Next Hand' : 'Deal'}
               </button>
-            ) : (
+            ) : linkStatus !== 'disconnected' ? (
               <span style={{ ...themeStyles?.textMuted, fontSize: 13, padding: '12px 0' }}>
                 Waiting for host...
               </span>
-            )}
+            ) : null}
           </div>
         ) : isMyTurn ? (
           <>
@@ -894,7 +978,7 @@ export default function HoldemGame({ themeStyles, audio, haptics, initialJoinCod
             <span style={{ ...themeStyles?.textMuted, fontSize: 12 }}>
               {me?.folded ? 'Folded — sit tight'
                 : isMySeatsTurn ? (linkStatus === 'reconnecting' ? 'Your turn — reconnecting…' : '')
-                : currentActor ? `Waiting for ${currentActor.name}...` : ''}
+                : currentActor && linkStatus !== 'disconnected' ? `Waiting for ${currentActor.name}...` : ''}
             </span>
           </div>
         )}
@@ -1025,6 +1109,7 @@ const styles = {
     color: 'var(--brass-bright)',
   },
   actionBtn: {
+    minHeight: 44,
     padding: '12px 20px',
     borderRadius: 12,
     fontSize: 14,
@@ -1161,6 +1246,7 @@ const styles = {
     padding: '0 16px 12px',
   },
   sizeBtn: {
+    minHeight: 44,
     padding: '9px 12px',
     borderRadius: 10,
     fontSize: 12,

@@ -113,6 +113,13 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   const isHost = !isMultiplayer || multiplayer.isHost;
   // A guest whose link is down can't reach the host; buttons would do nothing.
   const canAct = isHost || multiplayer.connectionStatus === 'connected';
+  // ...so everything tappable on the table is dimmed and taken out of reach
+  // until the link is back (or for good, once the table has closed).
+  const frozen = canAct ? {} : { inert: '', style: { opacity: 0.45, pointerEvents: 'none' } };
+  // The frozen parts remount when the link drops or returns, which closes an
+  // amount dialog that was open at that moment — otherwise it would be left
+  // on screen, dimmed and dead, with no way to dismiss it on a phone.
+  const frozenKey = canAct ? 'live' : 'frozen';
   // Connected to the table but not dealt in yet (joined mid-hand).
   const isSpectating = isMultiplayer && localPlayerIndex === -1;
   // Seats nobody is playing right now: the connection dropped (the host keeps
@@ -143,27 +150,28 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
 
       if (!action || typeof action.type !== 'string') return;
 
+      // Every action goes to the reducer addressed by seat id, not by the
+      // index found above: that index comes from the last render, and the
+      // reducer resolves the seat again against the state it applies to.
+      const send = (type, extra = {}) => g.dispatch({ type, seatId: peerId, ...extra });
+
       // Betting phase: any player can bet (0 clears the bet)
       if (action.type === 'PLACE_BET') {
         if (g.phase !== GAME_PHASE.BETTING) return;
         if (!Number.isInteger(action.amount) || action.amount < 0) return;
-        g.placeBet(playerIndex, action.amount);
+        send('PLACE_BET', { amount: action.amount });
         return;
       }
 
       // A guest topping up their own stack
       if (action.type === 'RECHARGE') {
         if (!Number.isInteger(action.amount) || action.amount < 1 || action.amount > MAX_ADD_FUNDS) return;
-        g.recharge(playerIndex, action.amount);
+        send('RECHARGE', { amount: action.amount });
         return;
       }
 
-      if (action.type === 'TAKE_INSURANCE') {
-        g.takeInsurance(playerIndex);
-        return;
-      }
-      if (action.type === 'DECLINE_INSURANCE') {
-        g.declineInsurance(playerIndex);
+      if (action.type === 'TAKE_INSURANCE' || action.type === 'DECLINE_INSURANCE') {
+        send(action.type);
         return;
       }
 
@@ -171,15 +179,8 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       // again against the state it actually applies to, which is what stops a
       // tap that arrives late or twice.)
       if (g.phase !== GAME_PHASE.PLAYER_TURN || playerIndex !== g.currentPlayerIndex) return;
-      const hi = g.players[playerIndex].activeHandIndex;
-
-      switch (action.type) {
-        case 'HIT': g.hit(playerIndex, hi); break;
-        case 'STAND': g.stand(playerIndex, hi); break;
-        case 'DOUBLE': g.double(playerIndex, hi); break;
-        case 'SPLIT': g.split(playerIndex, hi); break;
-        case 'SURRENDER': g.surrender(playerIndex, hi); break;
-      }
+      const handIndex = g.players[playerIndex].activeHandIndex;
+      if (['HIT', 'STAND', 'DOUBLE', 'SPLIT', 'SURRENDER'].includes(action.type)) send(action.type, { handIndex });
     });
   }, [isMultiplayer, multiplayer.isHost]);
 
@@ -218,34 +219,38 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
     game.dispatch({ type: 'SYNC_STATE', state: multiplayer.gameState });
   }, [multiplayer.gameState, isMultiplayer, multiplayer.isHost]);
 
-  // --- Multiplayer turn timeout (host only) ---
+  // --- Multiplayer turn clock ---
+  // The host's clock is the one that counts: when it runs out, the host
+  // stands for the player. Guests run the same countdown for display only, so
+  // the player on the clock can see it coming. (A guest who reloads mid-turn
+  // sees it start over; the host's doesn't.)
   useEffect(() => {
-    if (!isMultiplayer || !multiplayer.isHost || !isPlayerTurn) {
+    if (!isMultiplayer || !isPlayerTurn) {
       setTurnTimeLeft(null);
       return;
     }
 
     const limitMs = currentPlayerIsAway ? AWAY_TURN_TIMEOUT_MS : TURN_TIMEOUT_MS;
-    setTurnTimeLeft(limitMs / 1000);
-    const interval = setInterval(() => {
-      setTurnTimeLeft(prev => {
-        if (prev === null || prev <= 1) return 0;
-        return prev - 1;
-      });
-    }, 1000);
+    // Read off the wall clock rather than counted down tick by tick: a tab in
+    // the background gets few ticks, and would come back showing time that
+    // has already run out.
+    const startedAt = Date.now();
+    const show = () => setTurnTimeLeft(Math.max(0, Math.ceil((limitMs - (Date.now() - startedAt)) / 1000)));
+    show();
+    const interval = setInterval(show, 1000);
 
-    const timeout = setTimeout(() => {
+    const timeout = multiplayer.isHost ? setTimeout(() => {
       const g = gameRef.current;
       if (g.phase === GAME_PHASE.PLAYER_TURN) {
         const pi = g.currentPlayerIndex;
         const hi = g.players[pi].activeHandIndex;
         g.stand(pi, hi);
       }
-    }, limitMs);
+    }, limitMs) : null;
 
     return () => {
       clearInterval(interval);
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
     };
     // The active hand is part of "whose turn": a split gives the same seat a
     // second hand, and it needs its own clock or the table waits forever.
@@ -438,15 +443,16 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
   const handleDeal = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
     if (isMultiplayer && multiplayer.isHost) {
-      // Sit out anyone who's away and hasn't bet — they're dealt back in
-      // (with their chips) once they return.
+      // Anyone who hasn't bet sits this hand out — away, or just not
+      // playing this one — and is dealt back in, with their chips, at the
+      // next round of betting.
       for (const p of game.players) {
-        if (awayIds.has(p.id) && !(p.hands[0]?.bet > 0)) game.removePlayer(p.id);
+        if (p.id && p.id !== HOST_PLAYER_ID && !(p.hands[0]?.bet > 0)) game.removePlayer(p.id);
       }
     }
     game.deal();
     audio?.playFlip();
-  }, [game, audio, haptics, isMultiplayer, multiplayer.isHost, awayIds]);
+  }, [game, audio, haptics, isMultiplayer, multiplayer.isHost]);
 
   const handleNewRound = useCallback(() => {
     haptics?.vibrate?.(HAPTIC_PATTERNS.tap);
@@ -652,7 +658,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
             <span style={{ ...themeStyles?.textMuted, fontSize: 11 }}>
               {multiplayer.players.length} player{multiplayer.players.length !== 1 ? 's' : ''}
             </span>
-            {isPlayerTurn && isMultiplayer && turnTimeLeft !== null && (
+            {isPlayerTurn && isMultiplayer && canAct && turnTimeLeft !== null && (
               <span style={{
                 fontSize: 11,
                 fontWeight: 700,
@@ -736,7 +742,7 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
         )}
         {game.phase === GAME_PHASE.INSURANCE
           && !(isMultiplayer && (isSpectating || game.insuranceDecided?.includes(localPlayerIndex))) && (
-          <div style={styles.insurancePrompt}>
+          <div {...frozen} style={{ ...styles.insurancePrompt, ...frozen.style }}>
             <div style={{ ...themeStyles?.text, fontSize: 14, fontWeight: 600, textAlign: 'center' }}>
               Dealer shows Ace — Insurance?
             </div>
@@ -815,15 +821,6 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
           </div>
         )}
 
-        {/* Waiting for other player (multiplayer) */}
-        {isPlayerTurn && !isLocalPlayerTurn && isMultiplayer && (
-          <div style={{ textAlign: 'center', padding: 16 }}>
-            <span style={{ ...themeStyles?.textMuted, fontSize: 14 }}>
-              Waiting for {game.players[game.currentPlayerIndex]?.name}...
-            </span>
-          </div>
-        )}
-
         {/* NPC thinking indicator */}
         {isPlayerTurn && !isLocalPlayerTurn && !isMultiplayer && currentPlayer?.isNPC && (
           <div style={{ textAlign: 'center', padding: 16 }}>
@@ -847,20 +844,32 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
       <div className="bj-bottom" style={styles.bottomZone}>
         {/* Betting phase */}
         {game.phase === GAME_PHASE.BETTING && !isSpectating && (
-          <BlackjackBetting
-            players={game.players}
-            onPlaceBet={handlePlaceBet}
-            onDeal={handleDeal}
-            lastBet={game.lastBet}
-            localPlayerIndex={localPlayerIndex >= 0 ? localPlayerIndex : 0}
-            isHost={isHost}
-            awayIds={awayIds}
-            onRecharge={handleRecharge}
-            canRecharge
-            rechargeAmount={BLACKJACK_RECHARGE_AMOUNT}
-            balancePulse={balancePulse}
-            themeStyles={themeStyles}
-          />
+          <div key={frozenKey} {...frozen}>
+            <BlackjackBetting
+              players={game.players}
+              onPlaceBet={handlePlaceBet}
+              onDeal={handleDeal}
+              lastBet={game.lastBet}
+              localPlayerIndex={localPlayerIndex >= 0 ? localPlayerIndex : 0}
+              isHost={isHost}
+              awayIds={awayIds}
+              allowShortDeal={isMultiplayer}
+              onRecharge={handleRecharge}
+              canRecharge
+              rechargeAmount={BLACKJACK_RECHARGE_AMOUNT}
+              balancePulse={balancePulse}
+              themeStyles={themeStyles}
+            />
+          </div>
+        )}
+
+        {/* Whose turn it is — pinned, so it shows however long the table is */}
+        {isPlayerTurn && !isLocalPlayerTurn && isMultiplayer && multiplayer.connectionStatus !== 'disconnected' && (
+          <div style={{ textAlign: 'center', padding: 16 }} role="status">
+            <span style={{ ...themeStyles?.textMuted, fontSize: 14 }}>
+              Waiting for {game.players[game.currentPlayerIndex]?.name}...
+            </span>
+          </div>
         )}
 
         {/* Player controls — only show when it's the local player's turn */}
@@ -888,16 +897,19 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
 
         {/* Results */}
         {game.phase === GAME_PHASE.ROUND_OVER && (
-          <BlackjackResults
-            results={game.results}
-            onNewRound={isHost ? handleNewRound : undefined}
-            showNewShoe={showNewShoe}
-            localChips={localPlayer?.chips ?? 0}
-            onRecharge={handleRecharge}
-            canRecharge={!isSpectating}
-            rechargeAmount={BLACKJACK_RECHARGE_AMOUNT}
-            themeStyles={themeStyles}
-          />
+          <div key={frozenKey} {...frozen}>
+            <BlackjackResults
+              results={game.results}
+              onNewRound={isHost ? handleNewRound : undefined}
+              waitingText={multiplayer.connectionStatus === 'disconnected' ? null : undefined}
+              showNewShoe={showNewShoe}
+              localChips={localPlayer?.chips ?? 0}
+              onRecharge={handleRecharge}
+              canRecharge={!isSpectating}
+              rechargeAmount={BLACKJACK_RECHARGE_AMOUNT}
+              themeStyles={themeStyles}
+            />
+          </div>
         )}
 
         {/* Stats bar */}
@@ -916,7 +928,9 @@ export default function BlackjackGame({ themeStyles, audio, haptics, initialJoin
               ? `Win%: ${Math.round((game.stats.handsWon / game.stats.handsPlayed) * 100)}%`
               : 'Win%: —'}
           </span>
-          {(() => {
+          {/* Not dealt in: no stack of their own to report (localPlayer falls
+              back to seat 0 so the rest of the table can render). */}
+          {!isSpectating && (() => {
             const net = (localPlayer?.chips ?? 0) - game.totalBuyIn;
             return (
               <span style={{ fontSize: 11, color: net > 0 ? 'var(--win)' : net < 0 ? 'var(--loss)' : 'var(--neutral)' }}>
@@ -1087,6 +1101,7 @@ const styles = {
   },
   insuranceBtn: {
     flex: 1,
+    minHeight: 44,
     padding: '10px 16px',
     borderRadius: 10,
     border: 'none',

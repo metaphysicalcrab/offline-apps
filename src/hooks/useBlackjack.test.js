@@ -275,3 +275,51 @@ describe('play actions are only legal on your own turn', () => {
     expect(doubled.phase).toBe(GAME_PHASE.DEALER_TURN);
   });
 });
+
+describe('actions addressed by seat id (sent on a remote player\'s behalf)', () => {
+  it('lands on that player even when the seats have shifted since the host looked them up', () => {
+    // Hank, Gina, Gus. The host found Gus at index 2; Gina is removed in the
+    // same tick, before Gus's bet is applied.
+    let state = tableOf(['Hank', 'Gina', 'Gus']);
+    state = blackjackReducer(state, { type: 'REMOVE_PLAYER', id: 'p-0' });
+    state = blackjackReducer(state, { type: 'PLACE_BET', playerIndex: 2, seatId: 'p-1', amount: 75 });
+    expect(state.players.map((p) => [p.name, p.hands[0]?.bet || 0])).toEqual([['Hank', 0], ['Gus', 75]]);
+  });
+
+  it('does not land on a neighbour when the index now belongs to someone else', () => {
+    // The host found Gina at index 1; Gina is removed, so index 1 is now Gus.
+    let state = tableOf(['Hank', 'Gina', 'Gus']);
+    state = blackjackReducer(state, { type: 'REMOVE_PLAYER', id: 'p-0' });
+    const after = blackjackReducer(state, { type: 'PLACE_BET', playerIndex: 1, seatId: 'p-0', amount: 75 });
+    expect(after).toBe(state);
+    const topUp = blackjackReducer(state, { type: 'RECHARGE', playerIndex: 1, seatId: 'p-0', amount: 500 });
+    expect(topUp).toBe(state);
+  });
+
+  it('applies insurance answers and top-ups to the named seat', () => {
+    let state = insuranceTable(['Hank', 'Gina']);
+    state = blackjackReducer(state, { type: 'TAKE_INSURANCE', playerIndex: 0, seatId: 'p-0' });
+    expect(state.players[1].hands[0].insuranceBet).toBe(50);
+    expect(state.players[0].hands[0].insuranceBet).toBe(0);
+
+    let betting = tableOf(['Hank', 'Gina']);
+    betting = blackjackReducer(betting, { type: 'RECHARGE', playerIndex: 0, seatId: 'p-0', amount: 250 });
+    expect(betting.players.map((p) => p.chips)).toEqual([1000, 1250]);
+  });
+
+  it('still needs it to be that seat\'s turn to play', () => {
+    const state = {
+      ...insuranceTable(['Hank', 'Gina']),
+      phase: GAME_PHASE.PLAYER_TURN,
+      currentPlayerIndex: 0,
+    };
+    const after = blackjackReducer(state, { type: 'STAND', playerIndex: 1, handIndex: 0, seatId: 'p-0' });
+    expect(after).toBe(state);
+  });
+
+  it('leaves actions without a seat id exactly as they were', () => {
+    let state = tableOf(['Hank', 'Gina']);
+    state = blackjackReducer(state, { type: 'PLACE_BET', playerIndex: 1, amount: 40 });
+    expect(state.players[1].hands[0].bet).toBe(40);
+  });
+});

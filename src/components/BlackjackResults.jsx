@@ -10,6 +10,7 @@ export default function BlackjackResults({
   onRecharge,
   canRecharge = false,
   rechargeAmount = 500,
+  waitingText = 'Waiting for host...',
   themeStyles,
 }) {
   if (!results) return null;
@@ -80,11 +81,11 @@ export default function BlackjackResults({
           >
             {showNewShoe ? 'New Shoe & Deal' : 'Next Hand'}
           </button>
-        ) : (
+        ) : waitingText ? (
           <div style={{ ...styles.btn, textAlign: 'center', opacity: 0.6, fontSize: 14 }}>
-            Waiting for host...
+            {waitingText}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

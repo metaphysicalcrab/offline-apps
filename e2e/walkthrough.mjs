@@ -280,8 +280,11 @@ async function playBlackjackHand(prefix, firstTurnTitle) {
       if (firstTurnTitle && !shotTurns.has(tab.name)) {
         shotTurns.add(tab.name);
         const who = tab === host ? 'Alex (tab 1)' : 'Sam (tab 2)';
+        const clocks = [];
+        for (const t of [host, guest]) clocks.push((await t.text()).match(/\| (\d+)s( \||$)/)?.[1]);
+        check(`both tabs show the turn clock (tab 1: ${clocks[0]}s, tab 2: ${clocks[1]}s)`, clocks.every((c) => Number(c) > 0 && Number(c) <= 30), `${await host.text()} /// ${await guest.text()}`);
         await step(`${prefix}-turn-${tab.name}`, `${firstTurnTitle}: ${who} to act`,
-          `The action buttons are on ${tab === host ? 'tab 1' : 'tab 2'} only; the other tab is waiting.`, [host, guest]);
+          `The action buttons are on ${tab === host ? 'tab 1' : 'tab 2'} only; the other tab is waiting. Both show the 30-second turn clock in the room strip.`, [host, guest]);
       }
       await tab.front();
       await tab.button('Stand').click().catch(() => {});
@@ -419,7 +422,12 @@ await raiser.page.getByRole('dialog').getByRole('textbox').fill('73');
 await step('he-03', `${raiser === host ? 'Tab 1' : 'Tab 2'} types a custom raise`, 'Raise to $73 — typed, not a preset.', [raiser]);
 await raiser.page.getByRole('dialog').getByRole('textbox').press('Enter');
 check('the other tab is asked to call the typed raise', await other.sees(/Call \$\d+/, 10000) && await other.sees(/\$73/), await other.text());
-await step('he-04', 'The raise arrives on the other tab', 'The typed $73 shows at the raiser\'s seat and the other tab gets Fold / Call.', [host, guest]);
+{
+  const clocks = [];
+  for (const t of [host, guest]) clocks.push((await t.text()).match(/Blinds \$\d+\/\$\d+ \| (\d+)s/)?.[1]);
+  check(`both tabs show the turn clock (tab 1: ${clocks[0]}s, tab 2: ${clocks[1]}s)`, clocks.every((c) => Number(c) > 0 && Number(c) <= 45), `${await host.text()} /// ${await guest.text()}`);
+}
+await step('he-04', 'The raise arrives on the other tab', 'The typed $73 shows at the raiser\'s seat and the other tab gets Fold / Call. The 45-second turn clock is at the top right of both.', [host, guest]);
 
 async function playHoldemHand(tabs) {
   const deadline = Date.now() + 90000;

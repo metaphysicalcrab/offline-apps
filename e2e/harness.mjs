@@ -58,12 +58,13 @@ export async function startStack() {
 }
 
 // One player's device: an isolated context (own storage, own connections).
-export async function newDevice(stack, name) {
+export async function newDevice(stack, name, contextOptions = {}) {
   const context = await stack.browser.newContext({
     viewport: { width: 390, height: 844 },
     serviceWorkers: 'block',
+    ...contextOptions, // e.g. { deviceScaleFactor: 2 } for screenshots meant to be looked at
   });
-  const link = { blocked: false, sockets: new Set() };
+  const link = { blocked: false, sockets: new Set(), opened: 0 };
   const upstreamBase = `127.0.0.1:${stack.peerPort}`;
 
   await context.route(PEER_CLOUD_HTTP, async (route) => {
@@ -86,6 +87,7 @@ export async function newDevice(stack, name) {
 
   await context.routeWebSocket(PEER_CLOUD_WS, (ws) => {
     if (link.blocked) { ws.close({ code: 1006 }); return; }
+    link.opened += 1;
     const url = new URL(ws.url());
     const upstream = new WebSocket(`ws://${upstreamBase}${url.pathname}${url.search}`);
     const pending = [];
@@ -170,6 +172,29 @@ export async function newDevice(stack, name) {
       }
     },
     restoreSignaling() { link.blocked = false; },
+    // How many times this device has connected to the signaling server.
+    signalingConnections() { return link.opened; },
+
+    // What the page is told when its tab goes behind another, or comes back.
+    // (Playwright itself keeps every tab focused and visible.)
+    setHidden(hidden) {
+      return page.evaluate((isHidden) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (isHidden ? 'hidden' : 'visible') });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+    },
+    // The page's clock jumps forward `ms`, as it does for a tab whose timers
+    // were held back: the next tick finds far more time gone than it expected.
+    nap(ms) {
+      return page.evaluate((jump) => {
+        if (!window.__napClock) {
+          const realNow = Date.now.bind(Date);
+          window.__napClock = { skew: 0 };
+          Date.now = () => realNow() + window.__napClock.skew;
+        }
+        window.__napClock.skew += jump;
+      }, ms);
+    },
 
     // The WebRTC link itself dies (network change, NAT rebinding, ...).
     killGameLink() {

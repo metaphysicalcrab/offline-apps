@@ -48,6 +48,7 @@ export default function BlackjackBetting({
   localPlayerIndex = 0,
   isHost = true,
   awayIds = null,
+  allowShortDeal = false,
   onRecharge,
   canRecharge = false,
   rechargeAmount = 500,
@@ -61,6 +62,15 @@ export default function BlackjackBetting({
   // sits them out if they haven't bet.
   const isAway = (p) => Boolean(awayIds?.has(p.id));
   const allBetsPlaced = currentBet > 0 && players.every(p => p.hands[0]?.bet > 0 || isAway(p));
+  // At a shared table the host isn't held hostage by a player who is here but
+  // not betting (out of chips, or wandered off): once the host's own bet is
+  // in they can deal, and whoever hasn't bet sits that hand out.
+  const notIn = players.filter((p, i) => i !== localPlayerIndex && !(p.hands[0]?.bet > 0) && !isAway(p));
+  const shortDeal = allowShortDeal && currentBet > 0 && notIn.length > 0;
+  const canDeal = allBetsPlaced || shortDeal;
+  const dealLabel = allBetsPlaced ? 'Deal'
+    : shortDeal ? `Deal without ${notIn.length === 1 ? notIn[0].name : `${notIn.length} players`}`
+      : 'Waiting for bets...';
   const isBroke = player.chips <= 0 && currentBet === 0;
 
   // Chips aren't deducted until the deal, so `player.chips` is the full
@@ -153,15 +163,17 @@ export default function BlackjackBetting({
         {isHost ? (
           <button
             onClick={onDeal}
-            disabled={!allBetsPlaced}
+            disabled={!canDeal}
             style={{
               ...styles.dealBtn,
+              // Dealing someone out is allowed, not encouraged: it keeps the
+              // plain button look, and only a full table gets the green one.
               ...(allBetsPlaced ? themeStyles?.buttonPrimary : themeStyles?.button),
-              opacity: allBetsPlaced ? 1 : 0.4,
+              opacity: canDeal ? 1 : 0.4,
               flex: 1,
             }}
           >
-            {allBetsPlaced ? 'Deal' : 'Waiting for bets...'}
+            {dealLabel}
           </button>
         ) : (
           <div style={{
@@ -225,6 +237,7 @@ export default function BlackjackBetting({
           <AddFundsButton
             onAdd={onRecharge}
             defaultAmount={rechargeAmount}
+            className="tap-target"
             style={{
               ...styles.rechargeBtn,
               ...(isBroke ? themeStyles?.buttonPrimary : themeStyles?.button),

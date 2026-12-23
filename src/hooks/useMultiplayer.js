@@ -149,7 +149,6 @@ export function useMultiplayer(gameTag = 'BJ') {
   const [myPlayerId, setMyPlayerId] = useState(null);
   const [signalingUp, setSignalingUp] = useState(true); // host: can new players find the room?
   const [canRetry, setCanRetry] = useState(false);      // guest: redial window ran out, table may still exist
-  // Read once: a guest session saved before a reload, to resume on mount.
   // The guest session this tab should pick back up after a reload. It stops
   // being one as soon as that session ends, so a lobby opened later starts clean.
   const [savedSession, setSavedSession] = useState(() => readSavedSession(gameTag));
@@ -336,6 +335,12 @@ export function useMultiplayer(gameTag = 'BJ') {
   // so drop it and let the 'disconnected' handler bring up a fresh one.
   const cycleBrokerSocket = (s) => {
     s.cycleOnWake = false;
+    // One nap, one cycle: waking fires both the visibility handler and the
+    // next (late) heartbeat tick, and a second drop a moment after the first
+    // would take the room off the air again just as someone is dialling in.
+    const now = Date.now();
+    if (now - (s.lastCycleAt || 0) < SUSPEND_GAP_MS) return;
+    s.lastCycleAt = now;
     if (s.peer && !s.peer.destroyed && !s.peer.disconnected) {
       try { s.peer.disconnect(); } catch { /* fine */ }
     }
