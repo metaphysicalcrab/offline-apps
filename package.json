@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "generate-icons": "node scripts/generate-icons.js"
+    "generate-icons": "node scripts/generate-icons.js",
+    "test:e2e": "vite build && node e2e/multiplayer.e2e.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",
@@ -19,6 +20,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "peer": "^1.0.2",
+    "playwright": "^1.63.0",
     "sharp": "^0.33.5",
     "vite": "^6.0.0",
     "vite-plugin-pwa": "^0.21.1",

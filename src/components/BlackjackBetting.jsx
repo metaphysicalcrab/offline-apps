@@ -1,5 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CHIP_DENOMINATIONS } from '../constants.js';
+import { betPresets } from '../game/amounts.js';
+import AmountDialog from './AmountDialog.jsx';
+import AddFundsButton from './AddFundsButton.jsx';
 
 // Classic casino colorway: red 5, green 25, black 100, purple 500.
 const CHIP_COLORS = {
@@ -44,15 +47,20 @@ export default function BlackjackBetting({
   lastBet,
   localPlayerIndex = 0,
   isHost = true,
+  awayIds = null,
   onRecharge,
   canRecharge = false,
   rechargeAmount = 500,
   balancePulse = false,
   themeStyles,
 }) {
+  const [typingBet, setTypingBet] = useState(false);
   const player = players[localPlayerIndex] || players[0];
   const currentBet = player?.hands[0]?.bet || 0;
-  const allBetsPlaced = players.every(p => p.hands[0]?.bet > 0);
+  // A player whose connection dropped doesn't hold up the deal — the host
+  // sits them out if they haven't bet.
+  const isAway = (p) => Boolean(awayIds?.has(p.id));
+  const allBetsPlaced = currentBet > 0 && players.every(p => p.hands[0]?.bet > 0 || isAway(p));
   const isBroke = player.chips <= 0 && currentBet === 0;
 
   // Chips aren't deducted until the deal, so `player.chips` is the full
@@ -80,11 +88,39 @@ export default function BlackjackBetting({
         PLACE YOUR BET
       </div>
 
-      <div style={styles.betDisplay}>
+      <button
+        type="button"
+        onClick={() => setTypingBet(true)}
+        disabled={player.chips <= 0}
+        style={styles.betDisplay}
+        aria-haspopup="dialog"
+        aria-label={`Your bet: $${currentBet}. Type a custom amount`}
+      >
         <span className="display-num" style={{ ...themeStyles?.textAccent, fontSize: 36 }}>
           ${currentBet}
         </span>
-      </div>
+        {player.chips > 0 && (
+          <span style={styles.betEdit}>
+            <PencilIcon />
+            Type amount
+          </span>
+        )}
+      </button>
+
+      {typingBet && (
+        <AmountDialog
+          title="Your bet"
+          hint={`You have $${player.chips.toLocaleString('en-US')} to bet.`}
+          initialValue={currentBet > 0 ? currentBet : null}
+          min={1}
+          max={player.chips}
+          presets={betPresets(player.chips)}
+          confirmLabel="Bet"
+          onConfirm={(amount) => onPlaceBet(localPlayerIndex, amount)}
+          onClose={() => setTypingBet(false)}
+          themeStyles={themeStyles}
+        />
+      )}
 
       <div style={styles.chipsRow}>
         {CHIP_DENOMINATIONS.map(val => (
@@ -157,7 +193,7 @@ export default function BlackjackBetting({
                 fontWeight: 600,
                 color: p.hands[0]?.bet > 0 ? 'var(--win)' : 'var(--neutral)',
               }}>
-                {p.hands[0]?.bet > 0 ? `$${p.hands[0].bet}` : '...'}
+                {p.hands[0]?.bet > 0 ? `$${p.hands[0].bet}` : isAway(p) ? 'away' : '...'}
               </span>
             </div>
           ))}
@@ -186,19 +222,26 @@ export default function BlackjackBetting({
           </span>
         </span>
         {canRecharge && onRecharge && (
-          <button
-            onClick={onRecharge}
+          <AddFundsButton
+            onAdd={onRecharge}
+            defaultAmount={rechargeAmount}
             style={{
               ...styles.rechargeBtn,
               ...(isBroke ? themeStyles?.buttonPrimary : themeStyles?.button),
             }}
-            aria-label={`Add $${rechargeAmount} chips`}
-          >
-            ＋ Add ${rechargeAmount}
-          </button>
+            themeStyles={themeStyles}
+          />
         )}
       </div>
     </div>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M11.2 2.3l2.5 2.5L5.4 13.1l-3.1.6.6-3.1z" />
+    </svg>
   );
 }
 
@@ -213,9 +256,30 @@ const styles = {
   },
   betDisplay: {
     display: 'flex',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: '8px 0',
+    gap: 2,
+    minWidth: 120,
+    minHeight: 44,
+    padding: '4px 16px',
+    background: 'none',
+    border: 'none',
+    borderRadius: 12,
+    color: 'inherit',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+  },
+  betEdit: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    fontSize: 11,
+    fontWeight: 600,
+    letterSpacing: '0.04em',
+    color: 'var(--ink-muted)',
+    borderBottom: '1px dashed var(--ink-faint)',
+    paddingBottom: 1,
   },
   chipsRow: {
     display: 'flex',
@@ -295,6 +359,7 @@ const styles = {
     flexWrap: 'wrap',
   },
   rechargeBtn: {
+    minHeight: 32,
     padding: '6px 12px',
     borderRadius: 10,
     border: 'none',

@@ -5,7 +5,7 @@
 
 ## System overview
 
-Draw is an offline-first PWA of card games built on React 18 + Vite 6. A game registry (`src/games.js`) powers eight modes in two groups — Party (Free Draw, King's Cup, High-Low, Ride the Bus) and Casino (Blackjack, Video Poker, Baccarat, Texas Hold'em) — with multi-device multiplayer over PeerJS WebRTC for Blackjack and Hold'em. There is no backend: state lives in memory and localStorage, hosting is static (Vercel), and the service worker (vite-plugin-pwa/Workbox) makes everything but multiplayer signaling work offline. The pure engines in `src/game/` are covered by a Vitest suite (`npm test`).
+Draw is an offline-first PWA of card games built on React 18 + Vite 6. A game registry (`src/games.js`) powers eight modes in two groups — Party (Free Draw, King's Cup, High-Low, Ride the Bus) and Casino (Blackjack, Video Poker, Baccarat, Texas Hold'em) — with multi-device multiplayer over PeerJS WebRTC for Blackjack and Hold'em. There is no backend: state lives in memory and localStorage, hosting is static (Vercel), and the service worker (vite-plugin-pwa/Workbox) makes everything but multiplayer signaling work offline. The pure engines in `src/game/` are covered by a Vitest suite (`npm test`); multiplayer is covered end to end by a browser suite (`npm run test:e2e`).
 
 ## Components
 
@@ -37,7 +37,8 @@ Three strict layers:
 |---|---|---|
 | Game registry & picker | One registry drives the header switcher, picker, and routing | [features/game-registry.md](features/game-registry.md) |
 | Deck system | Card creation, shuffling, shoe management | `src/game/deck.js`, `src/game/blackjack.js` |
-| Multiplayer | PeerJS WebRTC (STUN + Open Relay TURN), host-authoritative sync, per-game room tags, QR/deep-link join | `src/hooks/useMultiplayer.js` |
+| Multiplayer rooms | PeerJS WebRTC (STUN + Open Relay TURN), host-authoritative sync, token-keyed seats that survive reconnects/reloads, heartbeats, per-game room tags, QR/deep-link join | [features/multiplayer-rooms.md](features/multiplayer-rooms.md) — `src/hooks/useMultiplayer.js`, `src/game/room.js` |
+| Typed amounts | Shared "type an amount" dialog for bets, bet sizing and adding funds | [features/custom-amounts.md](features/custom-amounts.md) — `src/components/AmountDialog.jsx`, `src/game/amounts.js` |
 | Blackjack strategy engine | Rule-aware basic strategy (S17 base + H17 overlay) and Hi-Lo counting | `src/game/blackjackStrategy.js` |
 | Poker evaluator | Shared 5/7-card hand ranking for Video Poker and Hold'em | [features/poker-evaluator.md](features/poker-evaluator.md) |
 | NPC players | Blackjack NPCs (`npcPlayer.js`) and Hold'em personalities (`holdemNpc.js`) | `src/game/npcPlayer.js`, `src/game/holdemNpc.js` |
@@ -54,19 +55,21 @@ Three strict layers:
 ## Data flow
 
 - **Single-player:** components dispatch → hook reducers (`useBlackjack` is a `useReducer` state machine: betting → dealing → insurance → player turn → dealer turn → resolve) → re-render. Stats/settings persist through `useLocalStorage`.
-- **Multiplayer (host-authoritative, see [DEC-004](decisions/2026-03-24-host-authoritative-state-sync.md)):** guests send actions to the host over PeerJS; the host dispatches into its reducer and broadcasts the full resulting state via `SYNC_STATE`; guests replace local state wholesale. Long-lived PeerJS callbacks read current state via refs, not closures.
+- **Multiplayer (host-authoritative, see [DEC-004](decisions/2026-03-24-host-authoritative-state-sync.md)):** guests send actions to the host over PeerJS; the host dispatches into its reducer and broadcasts the full resulting state via `SYNC_STATE`; guests replace local state wholesale. Long-lived PeerJS callbacks read current state via refs, not closures. Underneath, the room layer ([DEC: token seats + reconnect protocol](decisions/2026-12-23-token-seats-and-reconnect-protocol.md)) gives every player a stable ID, detects dead links with heartbeats, and rebuilds the broker socket and the game channel independently; players whose link is down are *away* — sat out and auto-acted for, not removed.
 
 ## Integration points
 
 | Service | Purpose | Notes |
 |---|---|---|
-| PeerJS Cloud | WebRTC signaling for room codes | Public, no auth; explicit STUN config + 8s connect timeout; `peerjs` is lazy-loaded so the offline core never depends on it |
+| PeerJS Cloud | WebRTC signaling for room codes | Public, no auth, no SLA; 12s timeouts, automatic re-registration when the socket drops; `peerjs` is lazy-loaded so the offline core never depends on it |
+| Google STUN / Open Relay TURN | NAT traversal for the game channel | Public; TURN uses Open Relay's shared static credentials |
 | Vercel | Static hosting | No server code |
 
 ## Constraints & known debt
 
-- Vitest covers every `src/game/` engine (330 tests, `npm test`); hooks and components have no automated tests.
-- Host disconnect ends a multiplayer game for everyone (accepted in DEC-004).
+- Vitest covers every `src/game/` engine plus the blackjack reducer (395 tests, `npm test`). Components and the multiplayer hook have no unit tests; multiplayer is validated by the Playwright suite in `e2e/` (20 scenarios, `npm run test:e2e`, Chromium + local PeerServer — see the [runbook](runbooks/multiplayer-e2e.md)). Neither runs in CI.
+- Losing the host (closed tab, reload, dead device) ends a multiplayer game for everyone (accepted in DEC-004). A host whose *connection* blips keeps the room, and guests reconnect to their seats.
 - `SYNC_STATE` payloads include the full ~300-card shoe (accepted in DEC-004; simplifies protocol).
 - All colors come from CSS custom properties in `src/index.css` (see [decision: Card Room design system](decisions/2026-08-25-card-room-design-system.md)); responsive layout lives in utility classes there — inline styles must not set properties those classes control.
-- Multiplayer insurance is still a single shared decision point: the first player to decide resolves the peek for the table (each player's chips are only staked by their own choice).
+- Multiplayer broadcasts are not cheat-proof: every guest receives the blackjack shoe and all Hold'em hole cards.
+- The automated multiplayer suite never touches the public broker/TURN services or Safari; those need a hands-on check after connection-code changes.

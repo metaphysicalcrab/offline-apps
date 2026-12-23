@@ -1,8 +1,8 @@
 ---
 title: Texas Hold'em
-updated: 2026-08-25
+updated: 2026-12-23
 tags: [casino, game-mode, poker, multiplayer, npc]
-related: [../proposals/2026-08-25-texas-holdem.md, poker-evaluator.md, ../decisions/2026-03-24-host-authoritative-state-sync.md]
+related: [../proposals/2026-08-25-texas-holdem.md, poker-evaluator.md, multiplayer-rooms.md, custom-amounts.md, ../decisions/2026-03-24-host-authoritative-state-sync.md]
 ---
 
 ## Purpose
@@ -19,10 +19,12 @@ No-limit Hold'em at one table: solo against 1–5 NPC personalities, or multi-de
 
 ## How it works
 
-The engine is immutable-state functional (`startHand`/`applyAction`/`getLegalActions`/`nextHand`); `applyAction` auto-advances streets, runs the board out when everyone is all-in, and resolves side pots by commitment level (odd chips to the earliest seat left of the button). Short all-ins never reopen betting. The UI drives NPCs with delayed timers on the authoritative side only, mirrors state to guests via `useMultiplayer('HE')` full-state broadcasts (host maps `peerId → seat` and validates turn order), and offers bet sizing as Min / ½ Pot / Pot / All-in presets. Solo bankroll persists (`HOLDEM_CHIPS`).
+The engine is immutable-state functional (`startHand`/`applyAction`/`getLegalActions`/`nextHand`); `applyAction` auto-advances streets, runs the board out when everyone is all-in, and resolves side pots by commitment level (odd chips to the earliest seat left of the button). Short all-ins never reopen betting. The UI drives NPCs with delayed timers on the authoritative side only, mirrors state to guests via `useMultiplayer('HE')` full-state broadcasts (seats are keyed by the room's stable player IDs; the host validates turn order), and offers bet sizing as Min / ½ Pot / Pot / All-in presets plus a typed **Custom** amount. Solo bankroll persists (`HOLDEM_CHIPS`).
+
+Seating only changes between hands (`seatPlayer` / `unseatPlayer` / `addChips` in the engine, all no-ops mid-hand): a late joiner watches and is dealt in on the next hand, a player who is away when the next hand starts sits it out with their stack remembered, and anyone can top up between hands ("＋ Add funds").
 
 ## Extension points / gotchas
 
 - Multiplayer broadcasts include every player's hole cards (same trade-off as blackjack's shoe, DEC-004) — fine for casual play, not for money games.
-- No turn timeout yet in multiplayer hold'em (blackjack has one); a stalled guest stalls the hand.
+- A player whose connection is *away* is checked/folded after 5s on their turn. A connected player who simply doesn't act still has no clock.
 - Blinds are fixed 5/10; escalation (tournament mode) would live in `nextHand`.

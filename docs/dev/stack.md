@@ -26,7 +26,9 @@
 | vite | ^6.0.0 | Build tool & dev server |
 | @vitejs/plugin-react | ^4.3.4 | React support for Vite |
 | vite-plugin-pwa | ^0.21.1 | PWA/service worker generation (Workbox) |
-| vitest | ^4.1.11 | Unit tests for `src/game/` engines (`npm test`) |
+| vitest | ^4.1.11 | Unit tests for `src/game/` engines and the blackjack reducer (`npm test`) |
+| playwright | ^1.63.0 | Drives real Chromium contexts for the multiplayer e2e suite (`npm run test:e2e`) |
+| peer | ^1.0.2 | Local PeerJS signaling server for the e2e suite (stands in for PeerJS Cloud) |
 | sharp | ^0.33.5 | Icon generation script (`scripts/generate-icons.js`) |
 
 ## External services

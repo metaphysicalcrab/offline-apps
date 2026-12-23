@@ -17,3 +17,5 @@ related: [2026-03-24-peerjs-callbacks-need-ref-based-state.md]
 **Prevention:** When building multiplayer identity systems, always expose the local player's unique ID from the connection layer.
 
 **Category:** Bug
+
+> **Update 2026-12-23:** the peer ID turned out to be the wrong identity — it changes on every reconnect. `myPeerId` is gone; the host now issues stable player IDs (`myPlayerId`). See [Player identity must not be the connection ID](2026-12-23-player-identity-must-not-be-the-connection-id.md).
