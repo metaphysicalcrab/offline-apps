@@ -227,7 +227,7 @@ const RULES = {
     ],
   },
   [GAME_MODES.MAHJONG]: {
-    title: 'Mahjong',
+    title: 'Riichi Mahjong',
     icon: '▣',
     sections: [
       {
@@ -334,6 +334,93 @@ const RULES = {
           'Counted yakuman at 13 han; double yakuman for the hardest forms',
           'Completing big three dragons or big four winds for someone makes you pay for it',
           'A closed kan turns its dora at once; an open or added kan after the next discard',
+        ],
+      },
+    ],
+  },
+  [GAME_MODES.AMERICAN_MAHJONG]: {
+    title: 'Mah Jongg',
+    icon: '✿',
+    sections: [
+      {
+        heading: 'Overview',
+        text: 'American Mah Jongg for four: you and three computer players. You win by making one of the hands on the card — fourteen tiles that match one line of it exactly. No other hand wins, however tidy it looks.',
+      },
+      {
+        heading: 'The tiles',
+        items: [
+          '152 tiles: Craks, Bams and Dots numbered 1 to 9, four of each',
+          'Four winds (N, E, W, S) and three dragons, four of each',
+          'Eight flowers and eight jokers',
+          'Each suit has a dragon: Red goes with Craks, Green with Bams, White with Dots',
+        ],
+      },
+      {
+        heading: 'The card',
+        items: [
+          'Open it any time with the Card button. Each line is a hand: groups of tiles, written out',
+          'Groups in the same colour share a suit; different colours must be different suits. Which suit is up to you',
+          'F is a flower, D a dragon, N E W S the winds. 111 is three of one tile, 11 a pair, 135 three single tiles',
+          'Notes say when the numbers may shift ("any 3 numbers in a row") or be any number at all',
+          'X hands may be built with called tiles. C hands must stay concealed until the last tile',
+          'The number is what the hand is worth. Harder hands are worth more',
+          'With Nearest hand on, the game shows which hand your tiles are closest to',
+        ],
+      },
+      {
+        heading: 'The Charleston',
+        items: [
+          'Before play, everyone passes three unwanted tiles: to the right, across, then to the left',
+          'On the last pass of a round you may pass fewer of your own and make up the rest, unseen, from the tiles coming to you (a blind pass)',
+          'A second round — left, across, right — happens only if all four players want it',
+          'Last, you may swap up to three tiles with the player opposite, by agreement',
+          'Jokers are never passed',
+        ],
+      },
+      {
+        heading: 'A turn',
+        items: [
+          'East starts with fourteen tiles and throws one. After that, each player in turn draws a tile and throws one',
+          'Tap a tile to pick it out, tap it again (or Discard) to throw it',
+          'The grid in the middle shows every tile thrown so far, and how many of each',
+        ],
+      },
+      {
+        heading: 'Calling a discard',
+        items: [
+          'You may take the tile just thrown to finish a group of three or more of a kind: a pung (3), kong (4) or quint (5)',
+          'You need the rest of the group in your rack, jokers counting. The group is laid face up and stays as it is',
+          'An exposed group commits you: it must be a whole group of the hand you finish with',
+          'You cannot call for a pair or a single tile, unless it is the last tile you need: then you call Mah Jongg',
+          'If two players want the tile, Mah Jongg beats a group; otherwise the player next in turn gets it',
+          'After a call you throw a tile, and play goes on from you',
+        ],
+      },
+      {
+        heading: 'Jokers',
+        items: [
+          'A joker can be any tile in a group of three or more — never in a pair or as a single tile',
+          'On your turn, if a joker lies in anyone\'s exposed group and you hold the tile it stands for, you may swap your tile for the joker',
+          'A thrown joker is dead: nobody can call it',
+        ],
+      },
+      {
+        heading: 'Winning and paying',
+        items: [
+          'Mah Jongg on a discard: the player who threw it pays double the hand\'s value, the other two pay the value',
+          'Mah Jongg on a tile you drew yourself: everyone pays double',
+          'No jokers in the winning hand: every payment is doubled again (not for Singles & Pairs hands, which never have jokers)',
+          'If the wall runs out, nobody wins and nothing is paid',
+          'East passes to the right after every hand. Highest score after the last hand wins',
+        ],
+      },
+      {
+        heading: 'House rules',
+        items: [
+          'The card is this game\'s own: it is not the card of any league, and its values come from how hard each hand proved to make',
+          'The game only lets you call or declare what is allowed, so a hand can never go dead',
+          'A real tile is always laid down before a joker when you call',
+          'The last tile of the wall, once thrown, can be taken for Mah Jongg only',
         ],
       },
     ],

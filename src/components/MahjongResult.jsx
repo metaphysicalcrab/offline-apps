@@ -8,7 +8,7 @@ import {
 } from '../game/mahjongView.js';
 import { HUMAN_SEAT } from '../hooks/useMahjong.js';
 
-function Sheet({ label, onEscape, themeStyles, children, footer }) {
+export function Sheet({ label, onEscape, themeStyles, children, footer }) {
   useEffect(() => {
     if (!onEscape) return undefined;
     const handleKey = (e) => { if (e.key === 'Escape') onEscape(); };

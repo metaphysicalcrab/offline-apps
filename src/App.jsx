@@ -26,6 +26,7 @@ import VideoPokerGame from './components/VideoPokerGame.jsx';
 import BaccaratGame from './components/BaccaratGame.jsx';
 import HoldemGame from './components/HoldemGame.jsx';
 import MahjongGame from './components/MahjongGame.jsx';
+import AmericanMahjongGame from './components/AmericanMahjongGame.jsx';
 
 export default function App() {
   const { theme, themeStyles, toggleTheme } = useTheme();
@@ -182,6 +183,8 @@ export default function App() {
         />
       ) : gameMode.mode === GAME_MODES.MAHJONG ? (
         <MahjongGame themeStyles={themeStyles} audio={audio} haptics={haptics} />
+      ) : gameMode.mode === GAME_MODES.AMERICAN_MAHJONG ? (
+        <AmericanMahjongGame themeStyles={themeStyles} audio={audio} haptics={haptics} />
       ) : (
         <main className="play-area">
           <TurnTracker

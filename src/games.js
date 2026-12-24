@@ -67,10 +67,18 @@ export const GAMES = [
   },
   {
     id: GAME_MODES.MAHJONG,
-    name: 'Mahjong',
-    tagline: 'Riichi rules against three opponents',
+    name: 'Riichi Mahjong',
+    tagline: 'Japanese rules against three opponents',
     group: 'tiles',
     glyph: '▣',
+    tableLayout: true,
+  },
+  {
+    id: GAME_MODES.AMERICAN_MAHJONG,
+    name: 'Mah Jongg',
+    tagline: 'American rules: jokers, flowers and a card of hands',
+    group: 'tiles',
+    glyph: '✿',
     tableLayout: true,
   },
 ];

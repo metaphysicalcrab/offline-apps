@@ -12,6 +12,7 @@
     "generate-icons": "node scripts/generate-icons.js",
     "test:e2e": "vite build && node e2e/multiplayer.e2e.mjs",
     "test:e2e:mahjong": "vite build && node e2e/mahjong.e2e.mjs",
+    "test:e2e:american-mahjong": "vite build && node e2e/american-mahjong.e2e.mjs",
     "walkthrough": "vite build && node e2e/walkthrough.mjs"
   },
   "dependencies": {

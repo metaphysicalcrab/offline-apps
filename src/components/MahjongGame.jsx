@@ -25,7 +25,7 @@ const SAMPLE_TILES = [
   { kind: 27, red: false }, { kind: 31, red: false }, { kind: 32, red: false }, { kind: 33, red: false },
 ];
 
-function Segments({ label, hint, options, value, onChange }) {
+export function Segments({ label, hint, options, value, onChange }) {
   return (
     <div className="mj-field" role="group" aria-label={label}>
       <span className="mj-field-label" aria-hidden>{label}</span>

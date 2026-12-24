@@ -24,6 +24,7 @@ export const GAME_MODES = {
   BACCARAT: 'baccarat',
   HOLDEM: 'holdem',
   MAHJONG: 'mahjong',
+  AMERICAN_MAHJONG: 'american-mahjong',
 };
 
 export const STORAGE_KEYS = {
@@ -58,6 +59,9 @@ export const STORAGE_KEYS = {
   MAHJONG_GAME: 'card-app-mj-game',
   MAHJONG_SETTINGS: 'card-app-mj-settings',
   MAHJONG_RECORD: 'card-app-mj-record',
+  AMERICAN_MAHJONG_GAME: 'card-app-am-game',
+  AMERICAN_MAHJONG_SETTINGS: 'card-app-am-settings',
+  AMERICAN_MAHJONG_RECORD: 'card-app-am-record',
 };
 
 export const AUDIO_PARAMS = {

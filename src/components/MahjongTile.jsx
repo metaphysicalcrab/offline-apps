@@ -1,9 +1,12 @@
 import React from 'react';
 import { GLYPH_PATHS, GLYPH_BOX } from './mahjongGlyphs.js';
 import {
-  KIND_COUNT, SUITS, RED_FIVE_KINDS, GREEN, RED, EAST,
+  SUITS, RED_FIVE_KINDS, GREEN, RED, EAST,
   suitOf, numberOf, isHonor, isWind, tileName,
 } from '../game/mahjongTiles.js';
+import {
+  AMERICAN_KIND_COUNT, FLOWER, JOKER, americanKindName,
+} from '../game/americanMahjongTiles.js';
 
 // Tile faces are drawn once as SVG symbols (MahjongTileDefs) and stamped with
 // <use>, so a table of a hundred tiles stays a hundred small nodes. Faces are
@@ -176,7 +179,44 @@ function HonorFace({ kind }) {
   );
 }
 
+// --- Flowers and jokers (the American set) -----------------------------------
+
+const PETALS = [0, 72, 144, 216, 288];
+
+function FlowerFace() {
+  return (
+    <g>
+      <path d="M30 46 C29 56 31 64 36 73" fill="none" stroke={GREEN_INK} strokeWidth={3.2} strokeLinecap="round" />
+      <path d="M33 62 C41 55 49 56 52 60 C46 66 39 67 33 62 Z" fill={GREEN_INK} />
+      {PETALS.map((turn) => (
+        <ellipse key={turn} cx={30} cy={17} rx={8} ry={12} fill={RED_INK} transform={`rotate(${turn} 30 31)`} />
+      ))}
+      <circle cx={30} cy={31} r={6.5} fill={FACE} />
+      <circle cx={30} cy={31} r={4} fill={BLUE_INK} />
+    </g>
+  );
+}
+
+// An eight-pointed star: no other face has the shape, so a joker shows at any size.
+const STAR_POINTS = Array.from({ length: 16 }, (_, i) => {
+  const radius = i % 2 === 0 ? 26 : 11.5;
+  const angle = (Math.PI / 8) * i - Math.PI / 2;
+  return `${(30 + radius * Math.cos(angle)).toFixed(2)},${(40 + radius * Math.sin(angle)).toFixed(2)}`;
+}).join(' ');
+
+function JokerFace() {
+  return (
+    <g>
+      <polygon points={STAR_POINTS} fill={BLUE_INK} />
+      <circle cx={30} cy={40} r={9} fill={FACE} />
+      <circle cx={30} cy={40} r={5.5} fill={RED_INK} />
+    </g>
+  );
+}
+
 function Face({ kind, red }) {
+  if (kind === FLOWER) return <FlowerFace />;
+  if (kind === JOKER) return <JokerFace />;
   const suit = suitOf(kind);
   if (suit === SUITS.MAN) return <ManFace number={numberOf(kind)} red={red} />;
   if (suit === SUITS.PIN) return <PinFace number={numberOf(kind)} red={red} />;
@@ -186,10 +226,10 @@ function Face({ kind, red }) {
 
 const symbolId = (kind, red) => `mj-face-${kind}${red ? 'r' : ''}`;
 
-// The symbol sheet. Render once, anywhere above the tiles that use it.
+// The symbol sheet, for both sets. Render once, anywhere above the tiles that use it.
 export function MahjongTileDefs() {
   const faces = [];
-  for (let kind = 0; kind < KIND_COUNT; kind++) {
+  for (let kind = 0; kind < AMERICAN_KIND_COUNT; kind++) {
     faces.push({ kind, red: false });
     if (RED_FIVE_KINDS.includes(kind)) faces.push({ kind, red: true });
   }
@@ -206,21 +246,29 @@ export function MahjongTileDefs() {
   );
 }
 
+const AMERICAN_INDEX = { [FLOWER]: 'F', [JOKER]: 'J', [RED]: 'R', [GREEN]: 'G' };
+
 // The letter or digit for the corner of a tile, for players who do not read
-// the characters. Dragons are told apart by colour and get none.
-function indexFor(kind) {
+// the characters. In the riichi set dragons are told apart by colour and get
+// none; the American set letters everything but the white dragon's frame.
+function indexFor(kind, american) {
+  if (american && kind in AMERICAN_INDEX) return AMERICAN_INDEX[kind];
+  if (kind >= AMERICAN_KIND_COUNT || kind === FLOWER || kind === JOKER) return null;
   if (!isHonor(kind)) return String(numberOf(kind));
   if (isWind(kind)) return WIND_LETTERS[kind - EAST];
   return null;
 }
 
+const INDEX_INK = { [RED]: RED_INK, [GREEN]: GREEN_INK, [JOKER]: BLUE_INK, [FLOWER]: RED_INK };
+
 // One tile. Width comes from the --mj-w custom property of the surroundings.
 //   tile      { kind, red } to show face up
 //   back      show the back instead
 //   indexed   add the corner letter/digit
+//   american  a tile of the American set: always lettered, named the American way
 //   sideways  turned on its side, as a called tile or a riichi discard is
 export default function MahjongTile({
-  tile, back = false, indexed = false, sideways = false, className = '', label, ...rest
+  tile, back = false, indexed = false, american = false, sideways = false, className = '', label, ...rest
 }) {
   const classes = ['mj-tile'];
   if (back) classes.push('mj-tile--back');
@@ -229,8 +277,8 @@ export default function MahjongTile({
   let body = null;
   let name = 'Face-down tile';
   if (!back) {
-    const index = indexed ? indexFor(tile.kind) : null;
-    name = tileName(tile);
+    const index = indexed || american ? indexFor(tile.kind, american) : null;
+    name = american ? americanKindName(tile.kind) : tileName(tile);
     body = (
       <svg viewBox={VIEW_BOX} aria-hidden focusable="false">
         {index ? (
@@ -242,7 +290,13 @@ export default function MahjongTile({
               width={FACE_W * INDEXED_ART.scale}
               height={FACE_H * INDEXED_ART.scale}
             />
-            <text className="mj-tile-index" x={3.5} y={17} fontSize={INDEX_FONT_SIZE} fill={tile.red ? RED_INK : INK}>
+            <text
+              className="mj-tile-index"
+              x={3.5}
+              y={17}
+              fontSize={INDEX_FONT_SIZE}
+              fill={tile.red ? RED_INK : (american && INDEX_INK[tile.kind]) || INK}
+            >
               {index}
             </text>
           </>

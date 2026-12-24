@@ -2,7 +2,7 @@
 title: Riichi Mahjong
 updated: 2026-12-24
 tags: [tiles, game-mode, mahjong, npc, solo]
-related: [../decisions/2026-12-24-riichi-mahjong-rule-set.md, ../decisions/2026-12-24-mahjong-tiles-as-embedded-svg-outlines.md, ../decisions/2026-12-24-mahjong-select-then-confirm-discards.md, ../proposals/2026-12-24-mahjong-multi-device-rooms.md, ../runbooks/mahjong-checks.md, game-registry.md]
+related: [american-mah-jongg.md, ../decisions/2026-12-24-riichi-mahjong-rule-set.md, ../decisions/2026-12-24-mahjong-tiles-as-embedded-svg-outlines.md, ../decisions/2026-12-24-mahjong-select-then-confirm-discards.md, ../proposals/2026-12-24-mahjong-multi-device-rooms.md, ../runbooks/mahjong-checks.md, game-registry.md]
 ---
 
 ## Purpose
@@ -52,6 +52,7 @@ See the [rule-set decision](../decisions/2026-12-24-riichi-mahjong-rule-set.md).
 - **Settings** live in `card-app-mj-settings` (`length`, `redFives`, `indexed`, `pace`); length and red fives apply to the next new game, the other two at once. The record (`card-app-mj-record`) counts games and finishing places.
 - **State changes need a version bump.** `MAHJONG_STATE_VERSION` gates resuming: a saved game from another version is ignored rather than loaded into code that does not understand it.
 - **Half-made choices are keyed to the decision.** The selected tile, riichi mode and the list of ways to call are stored with a key built from the game state and read back only while that key still matches — see the [learning](../learnings/2026-12-24-ui-state-reset-by-an-effect-is-one-render-late.md).
+- **Shared with [American Mah Jongg](american-mah-jongg.md):** `MahjongTile` (which also draws that game's flower and joker, and takes an `american` prop for its lettering), the `Sheet` from `MahjongResult.jsx`, `Segments` from `MahjongGame.jsx`, and the `.mj-*` tile, rack, button and sheet styles. A change to any of them needs both browser runs.
 - **Tile art is generated.** `mahjongGlyphs.js` comes from `scripts/extract-mahjong-glyphs.py`; do not edit it by hand.
 - **Adding a yaku:** add it to the table in `mahjongYaku.js`, detect it in the matching block, add a hand-written case to `mahjongYaku.test.js`, and regenerate the reference fixture if the reference calculator knows it.
 - **Multi-device play** would follow the host-authoritative pattern, but hands must stay hidden: see the proposal.

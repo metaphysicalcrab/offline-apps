@@ -26,8 +26,8 @@
 | vite | ^6.0.0 | Build tool & dev server |
 | @vitejs/plugin-react | ^4.3.4 | React support for Vite |
 | vite-plugin-pwa | ^0.21.1 | PWA/service worker generation (Workbox) |
-| vitest | ^4.1.11 | Unit tests for `src/game/` engines, the blackjack reducer and the mahjong hook's pacing rules (`npm test`) |
-| playwright | ^1.63.0 | Drives real Chromium contexts for the multiplayer e2e suite (`npm run test:e2e`) and the mahjong browser run (`npm run test:e2e:mahjong`) |
+| vitest | ^4.1.11 | Unit tests for `src/game/` engines, the blackjack reducer and the two mahjong hooks' pacing rules (`npm test`) |
+| playwright | ^1.63.0 | Drives real Chromium contexts for the multiplayer e2e suite (`npm run test:e2e`) and the two mahjong browser runs (`npm run test:e2e:mahjong`, `npm run test:e2e:american-mahjong`) |
 | peer | ^1.0.2 | Local PeerJS signaling server for the e2e suite (stands in for PeerJS Cloud) |
 | sharp | ^0.33.5 | Icon generation script (`scripts/generate-icons.js`) |
 

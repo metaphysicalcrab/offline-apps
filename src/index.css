@@ -71,6 +71,11 @@
   --tile-blue: #27508f;
   --tile-shadow: rgba(0, 0, 0, 0.38);
 
+  /* The Mah Jongg card — one ink per suit of a hand */
+  --card-suit-a: #9cc0ee;
+  --card-suit-b: #f0988c;
+  --card-suit-c: #86d0a4;
+
   /* Type */
   --font-display: 'Marcellus', 'Palatino Linotype', Palatino, Georgia, serif;
 
@@ -119,6 +124,10 @@
   --tile-face: #fdfaf1;
   --tile-edge: #c2b592;
   --tile-shadow: rgba(60, 45, 20, 0.28);
+
+  --card-suit-a: #27508f;
+  --card-suit-b: #a8322c;
+  --card-suit-c: #1c6b42;
 
   --btn-primary-bg: linear-gradient(160deg, #26744f 0%, var(--pine) 50%, var(--pine-deep) 100%);
   --danger-bg: rgba(169, 59, 54, 0.1);
@@ -1066,6 +1075,457 @@ input:focus {
 @keyframes slideUp {
   from { transform: translateY(20px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
+}
+
+/* --- American Mah Jongg ---------------------------------------- */
+/* Shares the tile, hand, button and sheet styles above (.mj-*). */
+
+.am-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 2px;
+  min-height: 44px;
+}
+.am-status-hand {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.am-status-wall {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.am-status-wall b { color: var(--ink); font-size: 13.5px; }
+.am-status-score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.am-status-score b { font-size: 13.5px; }
+.am-status-btn {
+  min-height: 34px;
+  min-width: 0;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.am-middle {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+/* The other three players, one to a row, in the order they play after you. */
+.am-seats {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.am-seat {
+  --mj-w: 19px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.am-seat.is-turn {
+  border-color: var(--brass-soft);
+  background: var(--brass-faint);
+}
+.am-seat-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.am-seat-side {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+/* Once tiles are down they need the room more than the reminder of where
+   the player sits. */
+.am-seat.has-exposures .am-seat-side { display: none; }
+.am-seat-exposures {
+  flex: 1 1 96px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 7px;
+  padding-bottom: 3px;
+}
+.am-seat-rack {
+  --mj-w: 11px;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+.am-seat-points {
+  min-width: 42px;
+  text-align: right;
+  font-size: 13.5px;
+}
+
+/* The discards take whatever height the other players leave, and their
+   tiles shrink to fit it: on a short screen they get small, never cut off. */
+.am-centre {
+  container-type: size;
+  flex: 1 1 0;
+  /* Tall enough for tiles 22px wide; shorter than that, the middle scrolls. */
+  min-height: 163px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+.am-talk {
+  flex: none;
+  height: 17px;
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Every face once, with how many of it have been thrown. Four rows of tiles
+   three-quarters as wide as they are tall, three gaps, and the talk line. */
+.am-discards {
+  --mj-w: min(var(--am-cell-max, 40px), calc((100cqw - 36px) / 9), calc((100cqh - 32px) / 5.95));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--mj-w) * 0.2);
+  padding-bottom: 5px;
+}
+.am-discards-row {
+  display: flex;
+  gap: 4px;
+}
+.am-cell {
+  position: relative;
+  display: block;
+  border-radius: calc(var(--mj-w) * 0.13);
+}
+.am-cell.is-empty .mj-tile {
+  opacity: 0.16;
+  box-shadow: none;
+}
+.am-cell.is-latest .mj-tile {
+  outline: 2px solid var(--brass-bright);
+  outline-offset: 1px;
+  animation: mjDrop 0.22s ease-out;
+}
+.am-cell-count {
+  --am-badge: clamp(12px, calc(var(--mj-w) * 0.42), 16px);
+  position: absolute;
+  right: -3px;
+  bottom: -4px;
+  min-width: var(--am-badge);
+  height: var(--am-badge);
+  padding: 0 2px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--am-badge) * 0.7);
+  line-height: 1;
+  background: var(--oxblood);
+  color: var(--tile-face);
+  box-shadow: 0 1px 2px var(--tile-shadow);
+}
+
+/* The Charleston: where the passes have got to. */
+.am-charleston {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+  text-align: center;
+}
+.am-charleston-title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  letter-spacing: 0.05em;
+  color: var(--ink);
+}
+.am-charleston-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.am-charleston-step {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.am-charleston-step:nth-child(3),
+.am-charleston-step:nth-child(6) { margin-right: 8px; }
+.am-charleston-step.is-done { color: var(--ink); border-color: var(--line); background: var(--surface); }
+.am-charleston-step.is-done::before { content: '\2713\00a0'; }
+.am-charleston-step.is-current {
+  color: var(--brass-bright);
+  border-color: var(--brass-soft);
+  background: var(--brass-faint);
+}
+.am-charleston-step.is-skipped { text-decoration: line-through; opacity: 0.55; }
+
+/* A hand as the card prints it. Georgia: these digits have to be read exactly. */
+.am-pattern {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.5em;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+.am-token { font-family: Georgia, 'Times New Roman', serif; font-weight: 700; white-space: nowrap; }
+.am-token--a { color: var(--card-suit-a); }
+.am-token--b { color: var(--card-suit-b); text-decoration: underline; text-underline-offset: 3px; }
+.am-token--c {
+  color: var(--card-suit-c);
+  text-decoration: underline double;
+  text-underline-offset: 3px;
+}
+
+/* The nearest hand, above the rack. */
+.am-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.am-hint .am-pattern { font-size: 13px; }
+.am-hint-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.am-hint-away { color: var(--brass-bright); font-weight: 600; white-space: nowrap; }
+
+/* A tile that has just been passed to you. */
+.mj-hand-tile.is-new::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(var(--mj-w) * -0.3);
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--brass-bright);
+}
+
+.am-prompt {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 34px;
+}
+.am-prompt-title { color: var(--ink); font-size: 12.5px; }
+.am-prompt-tile {
+  --mj-w: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.am-btn--count { min-width: 56px; }
+.mj-btn:disabled { opacity: 0.45; }
+
+/* The card. */
+.am-card-legend {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+.am-card-legend b { color: var(--ink); }
+.am-card-section { display: flex; flex-direction: column; gap: 6px; }
+.am-card-heading {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  color: var(--brass-bright);
+}
+.am-card-sub {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0;
+  color: var(--ink-muted);
+}
+.am-card-list,
+.am-nearest-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.am-card-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 14.5px;
+}
+.am-card-mark {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+.am-card-value {
+  min-width: 22px;
+  text-align: right;
+  color: var(--brass-bright);
+}
+.am-card-note {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.am-nearest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.am-nearest-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.am-nearest-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.am-nearest-away { color: var(--brass-bright); font-weight: 600; font-size: 12.5px; }
+.am-variant,
+.am-win-tiles {
+  --mj-w: clamp(15px, calc((min(100vw, 480px) - 92px) / 14.6), 26px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 5px 6px;
+}
+.am-variant-group {
+  display: inline-flex;
+  gap: 1px;
+  padding-bottom: 3px;
+  border-bottom: 2px solid transparent;
+}
+/* A group already laid down on the table. */
+.am-variant-group.is-down { border-bottom-color: var(--brass-soft); }
+.mj-tile.is-missing {
+  opacity: 0.3;
+  box-shadow: none;
+  outline: 1px dashed var(--ink-muted);
+  outline-offset: -1px;
+}
+
+/* The winning hand on the result sheet. */
+.am-win { display: flex; flex-direction: column; gap: 8px; }
+.am-win-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 15px;
+}
+.am-win-section {
+  font-family: var(--font-display);
+  letter-spacing: 0.05em;
+  color: var(--brass-bright);
+}
+
+@media (max-height: 720px) {
+  .am-seat { --mj-w: 17px; min-height: 30px; padding: 2px 8px; }
+  .am-middle { gap: 4px; }
+}
+
+@media (min-width: 900px) {
+  .am-middle { width: 100%; max-width: 760px; margin: 0 auto; gap: 10px; padding: 8px 12px; }
+  .am-status { width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 12px 0; }
+  .am-status-hand { font-size: 15px; }
+  .am-status-wall, .am-status-score { font-size: 13.5px; }
+  .am-status-score b { font-size: 15px; }
+  .am-seat { --mj-w: 24px; padding: 7px 12px; }
+  .am-seat-name, .am-seat-points { font-size: 15px; }
+  .am-seat-side { font-size: 12.5px; }
+  /* Room to sit the three players side by side, as they are round the
+     table: left, across, right. */
+  .am-seats { flex-direction: row-reverse; gap: 8px; }
+  .am-seat { flex: 1 1 0; min-width: 0; align-content: flex-start; }
+  .am-seat.has-exposures .am-seat-side { display: inline; }
+  /* Under the name, with the space kept so the row does not jump at the first call. */
+  .am-seat-exposures { order: 1; flex-basis: 100%; }
+  .am-seat::after { content: ''; order: 2; flex-basis: 100%; min-height: calc(var(--mj-w) * 4 / 3 + 5px); }
+  .am-seat.has-exposures::after { display: none; }
+  .am-seat.has-exposures .am-seat-exposures { min-height: calc(var(--mj-w) * 4 / 3 + 5px); }
+  .am-talk { font-size: 13.5px; }
+  .am-discards { --am-cell-max: 48px; }
+  .am-hint { max-width: 760px; margin: 0 auto; font-size: 13.5px; }
+  .am-hint .am-pattern { font-size: 15px; }
+  .am-prompt-tile { --mj-w: 28px; }
 }
 
 @keyframes flashGreen {

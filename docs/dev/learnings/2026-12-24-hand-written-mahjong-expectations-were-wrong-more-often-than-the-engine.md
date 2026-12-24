@@ -18,4 +18,6 @@ The one scoring bug of that period was found the other way round — by comparin
 - A differential fixture: 318 winning hands and 300 shanten cases scored by the Python `mahjong` package, committed as JSON and compared field by field (`mahjongReference.test.js`). It is regenerable (`scripts/generate-mahjong-fixtures.py`).
 - A seeded self-play test that plays whole games between computer players and checks conservation — 136 tiles, 100,000 points — after every hand.
 
+**Seen again the same day:** writing the American Mah Jongg engine tests, four of fifty were red on the first run and all four were the test's position, not the rules — filler tiles that duplicated a tile the rig had named, a fifth copy of a tile, a throwaway discard that happened to be a tile the hand needed. Its kit (`americanMahjongTestKit.js`) now fills racks only with kinds the rig does not mention.
+
 **Prevention:** When a hand-written mahjong expectation fails, check the *position* first (count the tiles, name the dora, ask whose first turn it is) — and settle it by the rule, never by editing the expectation to match the output. For anything about scoring, add to the differential fixture rather than writing more cases by hand.
