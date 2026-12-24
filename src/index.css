@@ -60,6 +60,17 @@
   --bj-card-w: 56px;
   --bj-card-h: 78px;
 
+  /* Mahjong tiles — ivory faces in both themes, like the card stock */
+  --tile-face: #f8f4e7;
+  --tile-edge: #cfc4a5;
+  --tile-back: #c7953f;
+  --tile-back-edge: #94692a;
+  --tile-ink: #1f2430;
+  --tile-red: #b3302b;
+  --tile-green: #1c7446;
+  --tile-blue: #27508f;
+  --tile-shadow: rgba(0, 0, 0, 0.38);
+
   /* Type */
   --font-display: 'Marcellus', 'Palatino Linotype', Palatino, Georgia, serif;
 
@@ -104,6 +115,10 @@
   --scrollbar-thumb: rgba(55, 44, 30, 0.25);
 
   --card-shadow: 0 10px 26px rgba(60, 45, 20, 0.18), 0 2px 6px rgba(60, 45, 20, 0.12);
+
+  --tile-face: #fdfaf1;
+  --tile-edge: #c2b592;
+  --tile-shadow: rgba(60, 45, 20, 0.28);
 
   --btn-primary-bg: linear-gradient(160deg, #26744f 0%, var(--pine) 50%, var(--pine-deep) 100%);
   --danger-bg: rgba(169, 59, 54, 0.1);
@@ -364,6 +379,630 @@ input, textarea {
   .bj-middle::-webkit-scrollbar-track { background: transparent; }
 }
 
+/* --- Mahjong -------------------------------------------------- */
+
+/* A tile is as wide as --mj-w says; everything else follows from that. */
+.mj-tile {
+  --mj-lift: calc(var(--mj-w, 28px) * 0.075);
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--mj-w, 28px);
+  aspect-ratio: 3 / 4;
+  border-radius: calc(var(--mj-w, 28px) * 0.13);
+  background: var(--tile-face);
+  box-shadow:
+    0 var(--mj-lift) 0 var(--tile-edge),
+    0 calc(var(--mj-lift) * 1.6) calc(var(--mj-lift) * 1.6) var(--tile-shadow);
+}
+
+.mj-tile > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mj-tile-index {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+}
+
+.mj-tile--back {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--tile-back) 82%, white) 0%, var(--tile-back) 55%, var(--tile-back-edge) 130%);
+  box-shadow:
+    inset 0 0 0 calc(var(--mj-w, 28px) * 0.07) color-mix(in srgb, var(--tile-back-edge) 55%, transparent),
+    0 var(--mj-lift) 0 var(--tile-back-edge),
+    0 calc(var(--mj-lift) * 1.6) calc(var(--mj-lift) * 1.6) var(--tile-shadow);
+}
+
+/* A tile on its side takes a landscape slot and turns inside it. */
+.mj-tile-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--mj-w, 28px) * 4 / 3);
+  height: var(--mj-w, 28px);
+}
+
+.mj-tile-side > .mj-tile {
+  transform: rotate(-90deg);
+}
+
+.mj-wind-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  line-height: 1;
+  color: var(--ink-muted);
+}
+.mj-wind-badge.is-dealer {
+  border-color: var(--oxblood);
+  background: var(--oxblood);
+  color: var(--tile-face);
+}
+
+.mj-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--brass-soft);
+  background: var(--brass-faint);
+  color: var(--brass-bright);
+}
+.mj-chip--warn {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+
+.mj-meld {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+/* Points are read at a glance and compared: plain lining numerals. */
+.mj-points,
+.mj-num {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  font-variant-numeric: lining-nums;
+}
+.mj-points { color: var(--brass-bright); }
+
+/* The board is the largest square that fits; every size inside it is a
+   fraction of that square, so the ponds scale with the screen. */
+.mj-board-wrap {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: 4px 8px;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.mj-board {
+  --mj-s: min(100cqw, 100cqh);
+  --mj-w: calc(var(--mj-s) * 0.064);
+  --mj-gap: calc(var(--mj-s) * 0.0035);
+  --mj-centre: calc(var(--mj-w) * 6 + var(--mj-gap) * 5);
+  --mj-corner: calc((var(--mj-s) - var(--mj-centre)) / 2);
+  position: relative;
+  width: var(--mj-s);
+  height: var(--mj-s);
+}
+
+/* An opponent's called tiles, upright, in the corner to that player's right:
+   one set per row. A pond's third row can run on into the same corner, so the
+   sets are packed against the side and the end furthest from where it enters. */
+.mj-corner {
+  --mj-w: calc(var(--mj-s) * 0.046);
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  width: var(--mj-corner);
+  height: var(--mj-corner);
+  padding: calc(var(--mj-s) * 0.012);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mj-s) * 0.008);
+  pointer-events: none;
+}
+.mj-corner--1 { right: 0; top: 0; justify-content: flex-start; align-items: flex-start; }
+.mj-corner--2 { left: 0; top: 0; justify-content: flex-end; align-items: flex-start; }
+.mj-corner--3 { left: 0; bottom: 0; justify-content: flex-end; align-items: flex-end; }
+
+/* One layer per seat, turned so that seat's side is at the bottom: the pond
+   and its markers are laid out once and rotated into place. */
+.mj-seat-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mj-seat-layer--1 { transform: rotate(-90deg); }
+.mj-seat-layer--2 { transform: rotate(180deg); }
+.mj-seat-layer--3 { transform: rotate(90deg); }
+
+.mj-pond {
+  position: absolute;
+  left: calc((var(--mj-s) - var(--mj-centre)) / 2);
+  top: calc((var(--mj-s) + var(--mj-centre)) / 2 + var(--mj-gap) * 3);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mj-gap) + var(--mj-w) * 0.075);
+}
+
+.mj-pond-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--mj-gap);
+  height: calc(var(--mj-w) * 4 / 3);
+}
+
+.mj-tile--tsumogiri { filter: brightness(0.9); }
+.mj-tile--latest {
+  outline: calc(var(--mj-w, 28px) * 0.09) solid var(--brass-bright);
+  outline-offset: 0;
+  animation: mjDrop 0.22s ease-out;
+}
+
+@keyframes mjDrop {
+  from { transform: scale(1.35); opacity: 0.4; }
+  to { transform: scale(1); opacity: 1; }
+}
+.mj-tile-side > .mj-tile--latest { animation: none; }
+
+.mj-centre {
+  position: absolute;
+  left: calc((var(--mj-s) - var(--mj-centre)) / 2);
+  top: calc((var(--mj-s) - var(--mj-centre)) / 2);
+  width: var(--mj-centre);
+  height: var(--mj-centre);
+  border-radius: calc(var(--mj-s) * 0.022);
+  border: 1px solid var(--brass-soft);
+  background: color-mix(in srgb, var(--felt-edge) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--mj-s) * 0.004);
+  text-align: center;
+}
+.mj-centre-round {
+  font-family: var(--font-display);
+  font-size: calc(var(--mj-s) * 0.058);
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.mj-centre-wall {
+  font-size: calc(var(--mj-s) * 0.034);
+  color: var(--ink-muted);
+  line-height: 1.2;
+}
+.mj-centre-wall b {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  color: var(--brass-bright);
+}
+
+/* Each seat's line on the console — wind, name, points — along the edge
+   facing that player, with their riichi stick laid in front of it. */
+.mj-seat-mark {
+  position: absolute;
+  left: calc((var(--mj-s) - var(--mj-centre)) / 2);
+  top: calc((var(--mj-s) + var(--mj-centre)) / 2 - var(--mj-centre) * 0.24);
+  width: var(--mj-centre);
+  height: calc(var(--mj-centre) * 0.24);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--mj-centre) * 0.022);
+  padding-bottom: calc(var(--mj-centre) * 0.03);
+}
+.mj-seat-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 94%;
+  padding: 0.12em 0.5em 0.12em 0.2em;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: calc(var(--mj-centre) * 0.078);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/* The far side's line would read upside down: turn it back. */
+.mj-seat-layer--2 .mj-seat-label { transform: rotate(180deg); }
+.mj-seat-mark.is-turn .mj-seat-label {
+  background: var(--brass-faint);
+  border-color: var(--brass);
+}
+.mj-seat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--ink);
+}
+.mj-seat-label .mj-wind-badge {
+  width: 1.45em;
+  height: 1.45em;
+  font-size: 0.95em;
+}
+.mj-riichi-stick {
+  width: 58%;
+  height: calc(var(--mj-centre) * 0.04);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 50% 50%, var(--tile-red) 0 calc(var(--mj-centre) * 0.011), transparent calc(var(--mj-centre) * 0.014)),
+    var(--tile-face);
+  box-shadow: 0 1px 2px var(--tile-shadow);
+}
+
+/* What a player just called out, over their side of the board. */
+.mj-call {
+  position: absolute;
+  z-index: 3;
+  padding: calc(var(--mj-s) * 0.012) calc(var(--mj-s) * 0.04);
+  border-radius: 999px;
+  border: 1px solid var(--brass);
+  background: var(--modal-bg);
+  color: var(--brass-bright);
+  font-family: var(--font-display);
+  font-size: calc(var(--mj-s) * 0.075);
+  letter-spacing: 0.06em;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  animation: mjCall 1.2s ease-out both;
+  pointer-events: none;
+}
+.mj-call--0 { left: 50%; bottom: 15%; translate: -50% 0; }
+.mj-call--1 { right: 10%; top: 50%; translate: 0 -50%; }
+.mj-call--2 { left: 50%; top: 15%; translate: -50% 0; }
+.mj-call--3 { left: 10%; top: 50%; translate: 0 -50%; }
+
+@keyframes mjCall {
+  0% { opacity: 0; transform: scale(0.7); }
+  14% { opacity: 1; transform: scale(1.06); }
+  24% { transform: scale(1); }
+  78% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Status strip above the table. */
+.mj-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 2px;
+  min-height: 44px;
+}
+.mj-status-dora {
+  --mj-w: 22px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.mj-status-dora-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-right: 5px;
+}
+.mj-status-counts {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The player's own side of the table. */
+.mj-own {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 8px 8px;
+}
+.mj-own-melds {
+  --mj-w: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 4px 8px;
+}
+.mj-waits {
+  --mj-w: 17px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.mj-waits .mj-chip { margin-left: 4px; }
+.mj-waits .is-yakuless { opacity: 0.45; }
+
+.mj-hand {
+  container-type: inline-size;
+  width: 100%;
+}
+.mj-hand-row {
+  --mj-w: min(46px, calc((100cqw - 30px) / 14.4));
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 2px;
+  padding-top: calc(var(--mj-w) * 0.34);
+}
+.mj-hand-tile {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  border-radius: calc(var(--mj-w) * 0.13);
+  transition: transform 0.12s ease-out, opacity 0.15s;
+}
+/* The tap area reaches above and below the tile: tiles are narrower than a
+   finger, so a discard is always select first, then confirm. */
+.mj-hand-tile::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--mj-w) * -0.34) 0 -8px;
+}
+.mj-hand-tile:active:not(:disabled) { transform: none; }
+.mj-hand-tile.is-selected,
+.mj-hand-tile.is-selected:active:not(:disabled) { transform: translateY(-30%); }
+.mj-hand-tile.is-selected .mj-tile { outline: 2px solid var(--brass-bright); }
+.mj-hand-tile.is-drawn { margin-left: calc(var(--mj-w) * 0.32); }
+.mj-hand-tile.is-blocked { opacity: 0.42; }
+.mj-hand-tile:disabled { cursor: default; }
+
+.mj-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--ink-muted);
+}
+
+.mj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+.mj-btn {
+  min-height: 46px;
+  min-width: 68px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+.mj-btn--win {
+  background: var(--btn-primary-bg);
+  color: #f6f2e6;
+  border-color: rgba(255, 255, 255, 0.16);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.mj-btn--call {
+  background: var(--brass-faint);
+  border-color: var(--brass-soft);
+  color: var(--brass-bright);
+}
+.mj-btn--option {
+  --mj-w: 22px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 8px 9px;
+}
+.mj-btn--option .mj-option-plus { width: 5px; }
+
+/* Start screen. */
+.mj-menu {
+  width: 100%;
+  max-width: 440px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 16px 20px;
+}
+.mj-menu-title {
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  text-align: center;
+}
+.mj-menu-tiles {
+  --mj-w: 30px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+}
+.mj-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mj-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.mj-field-hint { font-size: 12px; line-height: 1.45; color: var(--ink-muted); }
+.mj-segments {
+  display: flex;
+  gap: 6px;
+}
+.mj-segment {
+  flex: 1;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.mj-segment[aria-pressed='true'] {
+  background: var(--brass-faint);
+  border-color: var(--brass-soft);
+  color: var(--brass-bright);
+}
+
+/* Result sheets. */
+.mj-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mj-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 16px 6px;
+}
+.mj-sheet-title {
+  font-family: var(--font-display);
+  font-size: 21px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+.mj-sheet-foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.mj-sheet-foot .mj-btn { flex: 1; }
+.mj-win-tiles {
+  --mj-w: clamp(17px, calc((min(100vw, 480px) - 80px) / 15.5), 28px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 8px;
+}
+.mj-win-tiles .mj-meld { gap: 1px; }
+.mj-indicators {
+  --mj-w: 19px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.mj-indicators > span { display: flex; align-items: center; gap: 2px; }
+.mj-indicators em {
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 10px;
+  margin-right: 4px;
+}
+.mj-yaku {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 12px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.mj-yaku dd {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  text-align: right;
+  color: var(--brass-bright);
+}
+.mj-yaku small { color: var(--ink-muted); font-size: 11.5px; }
+.mj-score-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 14px;
+}
+.mj-score-total strong {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+  font-size: 21px;
+  color: var(--brass-bright);
+}
+.mj-ledger {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 5px 10px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.mj-ledger .is-up { color: var(--win); }
+.mj-ledger .is-down { color: var(--loss); }
+.mj-ledger .mj-ledger-num {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  text-align: right;
+}
+
+@media (min-width: 900px) {
+  .mj-board-wrap { margin: 0; }
+  .mj-status { padding: 8px 12px 0; }
+  .mj-status-counts { font-size: 13.5px; }
+  .mj-status-dora { --mj-w: 28px; }
+  .mj-own { gap: 7px; padding: 4px 12px 12px; }
+  .mj-own-melds { --mj-w: 30px; }
+  .mj-waits { --mj-w: 22px; }
+  .mj-prompt { font-size: 13px; }
+}
+
 /* --- Numerals & display type ---------------------------------- */
 
 .display-num {
@@ -472,6 +1111,19 @@ input:focus {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* For screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* A small button that keeps its look but takes a finger-sized (44px) tap. */

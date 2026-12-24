@@ -65,11 +65,20 @@ export const GAMES = [
     glyph: '♠',
     tableLayout: true,
   },
+  {
+    id: GAME_MODES.MAHJONG,
+    name: 'Mahjong',
+    tagline: 'Riichi rules against three opponents',
+    group: 'tiles',
+    glyph: '▣',
+    tableLayout: true,
+  },
 ];
 
 export const GAME_GROUPS = [
   { id: 'party', label: 'Party' },
   { id: 'casino', label: 'Casino' },
+  { id: 'tiles', label: 'Tiles' },
 ];
 
 export function getGame(id) {

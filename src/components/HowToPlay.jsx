@@ -226,6 +226,118 @@ const RULES = {
       },
     ],
   },
+  [GAME_MODES.MAHJONG]: {
+    title: 'Mahjong',
+    icon: '▣',
+    sections: [
+      {
+        heading: 'Overview',
+        text: 'Riichi (Japanese) mahjong for four: you and three computer players. Everyone starts with 25,000 points. Build a winning hand before the others do — four sets and a pair — and it has to contain at least one scoring pattern (yaku).',
+      },
+      {
+        heading: 'The tiles',
+        items: [
+          'Three suits numbered 1–9: characters (萬), dots and bamboo. The 1 of bamboo is a bird',
+          'Honors: four winds (East, South, West, North) and three dragons (white, green, red)',
+          'Four copies of every tile, 136 in all. With red fives on, one five in each suit is red — marked with a dot — and worth a bonus',
+          'A set is a run of three in one suit (4-5-6), a triplet, or a kan of four. Honors cannot form runs',
+        ],
+      },
+      {
+        heading: 'A turn',
+        items: [
+          'Draw a tile, then discard one. Tap a tile to pick it out, tap it again (or Discard) to throw it',
+          'Your newest tile sits apart at the right of your hand',
+          'Discards go in front of each player. The latest one is outlined; a tile thrown straight after drawing it is slightly darker',
+          'East is the dealer and goes first. The middle of the table shows each player\'s wind, name and points, and how many tiles are left',
+        ],
+      },
+      {
+        heading: 'Calling tiles',
+        items: [
+          'Chi: take the discard of the player on your left to finish a run',
+          'Pon: take anyone\'s discard to finish a triplet',
+          'Kan: four of a kind — from a discard, from your own hand, or by adding to a pon. You draw a replacement tile and a new dora is turned',
+          'Ron: take anyone\'s discard to win. Ron beats pon and kan, which beat chi',
+          'Called sets are laid face up and your hand is then open: no riichi, and several patterns score less or not at all',
+          'After a chi or pon you may not at once discard the same tile, or the tile at the other end of that run',
+        ],
+      },
+      {
+        heading: 'Riichi',
+        items: [
+          'If your hand is closed and one tile from winning, you may declare riichi: tap Riichi, pick the discard, confirm',
+          'It costs a 1,000-point stick, which the next winner collects',
+          'Your hand is locked — from then on you throw whatever you draw unless it wins',
+          'Riichi is a yaku by itself, and a riichi winner also counts the ura dora under the indicators',
+        ],
+      },
+      {
+        heading: 'Winning',
+        items: [
+          'Tsumo: you draw your winning tile. All three opponents pay',
+          'Ron: an opponent discards it. That player pays the lot',
+          'Besides four sets and a pair, seven pairs and thirteen orphans are also winning shapes',
+          'No yaku, no win. Dora add value but are not yaku',
+          'Once you are one tile away, the tiles you need are shown above your hand with how many are still unseen',
+        ],
+      },
+      {
+        heading: 'Furiten',
+        text: 'If any tile that would complete your hand is among your own discards, you cannot win by ron on any tile — only by drawing it yourself. Passing up a winning discard has the same effect until your next discard, or for the rest of the hand once you are in riichi. The table marks you "Furiten" when this applies.',
+      },
+      {
+        heading: 'Scoring',
+        items: [
+          'A hand is worth han (from yaku and dora) and fu (from its sets, wait and how it was won)',
+          'The dora indicator shows the tile before the dora: a 3 makes every 4 of that suit a dora. Each one adds a han',
+          '5 han is a mangan (8,000; 12,000 for the dealer). Then haneman at 6, baiman at 8, sanbaiman at 11 and yakuman at 13',
+          'The dealer\'s wins are worth half as much again, and the dealer pays the largest share when someone else self-draws',
+          'Honba: each counter on the table adds 300 to the next win',
+        ],
+      },
+      {
+        heading: 'Common yaku',
+        items: [
+          'Riichi (1) · Menzen tsumo, self-draw with a closed hand (1) · Ippatsu, winning within a turn of riichi (1)',
+          'Tanyao, no 1s, 9s or honors (1) · Yakuhai, a triplet of dragons, your seat wind or the round wind (1 each)',
+          'Pinfu, all runs with a two-sided wait and a valueless pair, closed (1) · Iipeikou, two identical runs, closed (1)',
+          'Sanshoku, the same run in all three suits (2, 1 open) · Ittsu, 1–9 straight in one suit (2, 1 open)',
+          'Chanta, a 1, 9 or honor in every set (2, 1 open) · Toitoi, all triplets (2) · Chiitoitsu, seven pairs (2)',
+          'Honitsu, one suit plus honors (3, 2 open) · Chinitsu, one suit only (6, 5 open)',
+          'Yakuman: thirteen orphans, four concealed triplets, big three dragons, four winds, all honors, all terminals, all green, nine gates, four kans, and winning on the very first draw',
+        ],
+      },
+      {
+        heading: 'Drawn hands',
+        items: [
+          'If the wall runs out, players one tile from winning share 3,000 points from those who are not',
+          'The dealer stays on after winning or being ready at a draw, and a counter is added',
+          'A hand is also abandoned on four identical wind discards in the first go-around, four riichi, four kans made by more than one player, or if you choose to redraw a starting hand with nine different terminals and honors',
+          'Nagashi mangan: reach the draw having discarded only terminals and honors, none of them called, and you are paid a mangan',
+        ],
+      },
+      {
+        heading: 'The game',
+        items: [
+          'East + South is at least eight hands; East round is at least four',
+          'It ends after the last hand if someone has 30,000 or more — otherwise play goes on until someone does',
+          'It also ends at once if anyone drops below zero',
+          'Highest score wins. A game you leave is kept on this device',
+        ],
+      },
+      {
+        heading: 'House rules',
+        items: [
+          'Open tanyao counts; no two-han minimum',
+          'More than one player may win on the same discard',
+          'Counted yakuman at 13 han; double yakuman for the hardest forms',
+          'Completing big three dragons or big four winds for someone makes you pay for it',
+          'A closed kan turns its dora at once; an open or added kan after the next discard',
+        ],
+      },
+    ],
+  },
 };
 
 export default function HowToPlay({ mode, onClose, themeStyles }) {

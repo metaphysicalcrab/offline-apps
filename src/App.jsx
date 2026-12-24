@@ -25,6 +25,7 @@ import RideTheBusGame from './components/RideTheBusGame.jsx';
 import VideoPokerGame from './components/VideoPokerGame.jsx';
 import BaccaratGame from './components/BaccaratGame.jsx';
 import HoldemGame from './components/HoldemGame.jsx';
+import MahjongGame from './components/MahjongGame.jsx';
 
 export default function App() {
   const { theme, themeStyles, toggleTheme } = useTheme();
@@ -179,6 +180,8 @@ export default function App() {
           haptics={haptics}
           initialJoinCode={pendingJoinCode?.startsWith('HE') ? pendingJoinCode : null}
         />
+      ) : gameMode.mode === GAME_MODES.MAHJONG ? (
+        <MahjongGame themeStyles={themeStyles} audio={audio} haptics={haptics} />
       ) : (
         <main className="play-area">
           <TurnTracker

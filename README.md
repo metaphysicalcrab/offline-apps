@@ -7,6 +7,7 @@ A fully offline PWA that replaces a physical deck of cards. Perfect for camping,
 - **Free Draw** — Draw from a shuffled 52-card deck, undo, reshuffle
 - **King's Cup** — Classic drinking game with customizable rules per rank, tracks king count
 - **High-Low** — Guess if the next card is higher or lower, streak tracking
+- **Mahjong** — Four-player riichi (Japanese) mahjong against three computer players: full yaku, han/fu scoring, East or East + South games
 
 ## Features
 
@@ -33,6 +34,7 @@ npm run dev
 npm test                 # unit tests (game engines, room rules, blackjack reducer)
 npx playwright install chromium   # once, for the multiplayer suite
 npm run test:e2e         # multiplayer end to end: real browsers + WebRTC, local signaling (~6 min)
+npm run test:e2e:mahjong # mahjong in a real browser: rigged scenes and whole games (~2 min)
 npm run walkthrough      # two-tab visual walkthrough -> e2e/walkthrough-output/walkthrough.html (needs a display)
 ```
 

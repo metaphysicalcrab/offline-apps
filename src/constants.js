@@ -23,6 +23,7 @@ export const GAME_MODES = {
   VIDEO_POKER: 'video-poker',
   BACCARAT: 'baccarat',
   HOLDEM: 'holdem',
+  MAHJONG: 'mahjong',
 };
 
 export const STORAGE_KEYS = {
@@ -54,6 +55,9 @@ export const STORAGE_KEYS = {
   BACCARAT_CHIPS: 'card-app-bac-chips',
   BACCARAT_HISTORY: 'card-app-bac-history',
   HOLDEM_CHIPS: 'card-app-he-chips',
+  MAHJONG_GAME: 'card-app-mj-game',
+  MAHJONG_SETTINGS: 'card-app-mj-settings',
+  MAHJONG_RECORD: 'card-app-mj-record',
 };
 
 export const AUDIO_PARAMS = {
